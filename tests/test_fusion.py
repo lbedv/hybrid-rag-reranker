@@ -73,3 +73,27 @@ def test_rrf_tie_breaking_is_deterministic():
     # Sorted stably by id
     assert fused[0]["id"] == "a"
     assert fused[1]["id"] == "b"
+
+
+def test_rrf_preserves_dense_and_sparse_scores_for_overlap():
+    dense = [
+        {"id": "doc1", "dense_score": 0.91, "sparse_score": None},
+        {"id": "doc2", "dense_score": 0.85, "sparse_score": None},
+    ]
+    sparse = [
+        {"id": "doc2", "dense_score": None, "sparse_score": 0.42},
+        {"id": "doc3", "dense_score": None, "sparse_score": 0.31},
+    ]
+
+    fused = reciprocal_rank_fusion(dense, sparse, k=60)
+    by_id = {d["id"]: d for d in fused}
+
+    assert by_id["doc2"]["dense_rank"] == 2
+    assert by_id["doc2"]["sparse_rank"] == 1
+    assert by_id["doc2"]["dense_score"] == 0.85
+    assert by_id["doc2"]["sparse_score"] == 0.42
+
+    assert by_id["doc1"]["dense_score"] == 0.91
+    assert by_id["doc1"]["sparse_score"] is None
+    assert by_id["doc3"]["dense_score"] is None
+    assert by_id["doc3"]["sparse_score"] == 0.31

@@ -1,12 +1,16 @@
 from typing import Any
 
 
+def _get_field(doc: Any, field: str) -> Any:
+    """Extract a field value from dict or object."""
+    if isinstance(doc, dict):
+        return doc.get(field)
+    return getattr(doc, field, None)
+
+
 def _get_id(doc: Any) -> str:
     """Extract string ID from dict or object."""
-    if isinstance(doc, dict):
-        val = doc.get("id")
-    else:
-        val = getattr(doc, "id", None)
+    val = _get_field(doc, "id")
     if val is None:
         raise ValueError(f"Document missing 'id': {doc}")
     return str(val)
@@ -63,6 +67,10 @@ def reciprocal_rank_fusion(
         doc_id = _get_id(doc)
         if doc_id not in fused_docs:
             fused_docs[doc_id] = _copy_doc(doc)
+        elif fused_docs[doc_id].get("sparse_score") is None:
+            sparse_score = _get_field(doc, "sparse_score")
+            if sparse_score is not None:
+                fused_docs[doc_id]["sparse_score"] = sparse_score
         sparse_ranks[doc_id] = rank
         rrf_scores[doc_id] = rrf_scores.get(doc_id, 0.0) + (1.0 / (k + rank))
 

@@ -7,7 +7,9 @@ from uuid import UUID
 from app.api.deps import get_db
 from app.db.models import Incident
 from app.schemas.incident import IncidentCreate, IngestResponse
+from app.schemas.search import SearchRequest, SearchResponse
 from app.services.embedding import embedding_service
+from app.services.retriever import retrieve
 
 router = APIRouter()
 
@@ -129,3 +131,21 @@ def ingest_documents(
         inserted=inserted_count,
         skipped=skipped_count,
     )
+
+
+@router.post(
+    "/api/v1/search",
+    response_model=SearchResponse,
+    status_code=status.HTTP_200_OK,
+)
+def search_documents(
+    request: SearchRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Multi-mode retrieval endpoint:
+    - mode='vector': Dense pgvector cosine search only.
+    - mode='hybrid': Dense + Sparse (FTS) fused via RRF.
+    - mode='hybrid+rerank': Full two-stage pipeline with Metadata Reranker.
+    """
+    return retrieve(db, request)
