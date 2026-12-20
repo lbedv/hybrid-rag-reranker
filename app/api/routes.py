@@ -7,9 +7,11 @@ from uuid import UUID
 from app.api.deps import get_db
 from app.db.models import Incident
 from app.schemas.incident import IncidentCreate, IngestResponse
+from app.schemas.rag import RagRequest, RagResponse
 from app.schemas.search import SearchRequest, SearchResponse
 from app.services.embedding import embedding_service
 from app.services.retriever import retrieve
+from app.services.rag import generate_rag_response
 
 router = APIRouter()
 
@@ -149,3 +151,29 @@ def search_documents(
     - mode='hybrid+rerank': Full two-stage pipeline with Metadata Reranker.
     """
     return retrieve(db, request)
+
+
+@router.post(
+    "/api/v1/rag/chat",
+    response_model=RagResponse,
+    status_code=status.HTTP_200_OK,
+)
+def rag_chat(
+    request: RagRequest,
+    db: Session = Depends(get_db),
+):
+    """Retrieve incidents, then synthesize a grounded answer with numbered citations."""
+    search_request = SearchRequest.model_validate(request.model_dump())
+    search_response = retrieve(db, search_request)
+
+    try:
+        return generate_rag_response(
+            query=request.query,
+            mode=request.mode,
+            search_response=search_response,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"RAG generation failed: {exc}",
+        ) from exc

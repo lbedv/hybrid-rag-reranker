@@ -1,0 +1,100 @@
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+from uuid import uuid4
+
+from app.schemas.rag import RagRequest
+from app.schemas.search import SearchResultItem, SearchResponse
+from app.services.rag import CompletionService, generate_rag_response
+
+
+def make_search_response() -> SearchResponse:
+    return SearchResponse(
+        query="customs semiconductor hold",
+        mode="hybrid+rerank",
+        total_candidates=1,
+        results=[
+            SearchResultItem(
+                id=uuid4(),
+                title="Emergency customs inspection hold",
+                content="A semiconductor shipment was held for customs documentation review.",
+                category="customs",
+                region="EU-West",
+                severity_level=5,
+                occurred_at=datetime(2026, 11, 18, tzinfo=timezone.utc),
+                final_score=0.9,
+            )
+        ],
+    )
+
+
+def test_generate_rag_response_offline():
+    search_response = make_search_response()
+
+    result = generate_rag_response(
+        query="What happened?",
+        mode="hybrid+rerank",
+        search_response=search_response,
+        service=CompletionService(api_key=""),
+    )
+
+    assert "[1]" in result.answer
+    assert result.sources[0].citation == 1
+    assert result.sources[0].title == "Emergency customs inspection hold"
+
+
+def test_completion_service_uses_mocked_openai_client():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content="The shipment was held for documentation review [1]."
+                )
+            )
+        ]
+    )
+
+    service = CompletionService(api_key="test-key")
+    service._client = mock_client
+
+    answer = service.complete("Why was the shipment held?", make_search_response())
+
+    assert "[1]" in answer
+    mock_client.chat.completions.create.assert_called_once()
+    call = mock_client.chat.completions.create.call_args
+    assert call.kwargs["temperature"] == 0
+    assert call.kwargs["max_tokens"] == 500
+    prompt = call.kwargs["messages"][1]["content"]
+    assert "[1]" in prompt
+    assert "Severity: 5" in prompt
+    assert "Occurred at: 2026-11-18T00:00:00+00:00" in prompt
+
+
+def test_rag_chat_endpoint_with_mocked_retrieval_and_completion():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.api import routes
+
+    search_response = make_search_response()
+    with patch.object(routes, "retrieve", return_value=search_response), patch(
+        "app.api.routes.generate_rag_response",
+        wraps=generate_rag_response,
+    ), patch(
+        "app.services.rag.completion_service.complete",
+        return_value="The shipment was held for review [1].",
+    ):
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/rag/chat",
+                json={
+                    "query": "Why was the shipment held?",
+                    "top_k": 5,
+                    "mode": "hybrid+rerank",
+                },
+            )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "[1]" in data["answer"]
+    assert data["sources"][0]["citation"] == 1

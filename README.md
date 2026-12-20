@@ -89,6 +89,16 @@ curl -X POST http://localhost:8000/api/v1/documents/ingest \
 ```
 *Re-running the command skips existing records (`"inserted": 0, "skipped": 100`) atomically via PostgreSQL `ON CONFLICT (id) DO NOTHING`.*
 
+### Grounded RAG Chat
+Retrieve incidents and generate an answer with numbered source citations:
+```bash
+curl -X POST http://localhost:8000/api/v1/rag/chat \
+  -H "Content-Type: application/json" \
+  -d '{"query":"What caused customs inspection holds for semiconductors?","top_k":5,"mode":"hybrid+rerank"}'
+```
+
+Responses include an `answer` and a `sources` list. `sources` contains all retrieved documents passed to the LLM, not only the documents explicitly cited in the answer. Source numbering starts at `[1]` and corresponds to the list order. Each source includes its incident severity and occurrence timestamp.
+
 ---
 
 ## Running Tests
