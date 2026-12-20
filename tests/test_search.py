@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import json
+from pathlib import Path
 from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +15,17 @@ REF_NOW = datetime(2026, 11, 20, 12, 0, 0, tzinfo=timezone.utc)
 def client():
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture(autouse=True)
+def sample_incidents(client):
+    """Ensure search integration tests have a known sample dataset."""
+    data_path = Path("data/sample_incidents.json")
+    with data_path.open() as file:
+        incidents = json.load(file)
+    response = client.post("/api/v1/documents/ingest", json=incidents)
+    assert response.status_code == 201
+    yield
 
 
 def test_search_vector_mode(client):
@@ -88,7 +101,7 @@ def test_search_recency_and_severity_trap(client):
     In hybrid+rerank, the fresh high-severity incident must beat the old low-severity one.
     """
     payload = {
-        "query": "Rotterdam semiconductor customs inspection documentation",
+        "query": "Rotterdam semiconductor customs",
         "top_k": 5,
         "mode": "hybrid+rerank",
         "category": "customs",
@@ -111,12 +124,13 @@ def test_search_recency_and_severity_trap(client):
         None,
     )
 
-    if fresh_idx is not None and routine_idx is not None:
-        # Fresh high-severity incident must rank higher (lower index) than routine old incident
-        assert fresh_idx < routine_idx
-        fresh_doc = results[fresh_idx]
-        assert fresh_doc["factors"]["t"] > 0.9  # 2 days old -> very high T
-        assert fresh_doc["factors"]["s"] == 1.0  # Severity 5 -> S = 1.0
+    assert fresh_idx is not None
+    assert routine_idx is not None
+    # Fresh high-severity incident must rank higher (lower index) than routine old incident
+    assert fresh_idx < routine_idx
+    fresh_doc = results[fresh_idx]
+    assert fresh_doc["factors"]["t"] > 0.9  # 2 days old -> very high T
+    assert fresh_doc["factors"]["s"] == 1.0  # Severity 5 -> S = 1.0
 
 
 def test_search_category_absent_weight_renormalization(client):
@@ -184,6 +198,20 @@ def test_search_half_life_zero_disables_decay(client):
     assert len(data["results"]) > 0
     for item in data["results"]:
         assert item["factors"]["t"] == 1.0
+
+
+def test_search_region_filter(client):
+    payload = {
+        "query": "customs clearance",
+        "top_k": 10,
+        "mode": "hybrid",
+        "region": "EU-West",
+    }
+    res = client.post("/api/v1/search", json=payload)
+    assert res.status_code == 200
+    results = res.json()["results"]
+    assert results
+    assert all(item["region"] == "EU-West" for item in results)
 
 
 def test_sparse_retrieval_propagates_db_errors():

@@ -9,7 +9,9 @@ from app.core.config import settings
 class EmbeddingService:
     def __init__(self, api_key: str | None = None, model: str | None = None, dim: int | None = None):
         raw_key = api_key if api_key is not None else settings.OPENAI_API_KEY
-        self.api_key = raw_key.strip() if (raw_key and raw_key.strip()) else None
+        placeholder = "your_openai_api_key_here"
+        stripped_key = raw_key.strip() if raw_key else None
+        self.api_key = stripped_key if stripped_key and stripped_key != placeholder else None
         self.model = model or settings.EMBEDDING_MODEL
         self.dim = dim or settings.EMBEDDING_DIM
         self._client: OpenAI | None = None

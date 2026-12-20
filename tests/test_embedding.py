@@ -22,6 +22,12 @@ def test_embedding_api_key_whitespace_safety():
     assert svc_spaces.api_key is None
 
 
+def test_embedding_placeholder_api_key_is_offline():
+    svc = EmbeddingService(api_key="your_openai_api_key_here")
+    assert not svc.is_live
+    assert svc.api_key is None
+
+
 def test_embedding_deterministic():
     svc = EmbeddingService(api_key=None)
     e1 = svc.get_embedding("customs clearance failure")

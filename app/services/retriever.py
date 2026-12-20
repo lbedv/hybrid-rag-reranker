@@ -14,6 +14,7 @@ def dense_retrieval(
     db: Session,
     query_vector: list[float],
     limit: int = 30,
+    region: str | None = None,
 ) -> list[dict[str, Any]]:
     """
     Dense retrieval using pgvector cosine distance.
@@ -34,6 +35,8 @@ def dense_retrieval(
         .order_by(distance_col.asc())
         .limit(limit)
     )
+    if region:
+        stmt = stmt.where(func.lower(Incident.region) == region.strip().lower())
     rows = db.execute(stmt).all()
 
     candidates: list[dict[str, Any]] = []
@@ -64,6 +67,7 @@ def sparse_retrieval(
     db: Session,
     query_text: str,
     limit: int = 30,
+    region: str | None = None,
 ) -> list[dict[str, Any]]:
     """
     Sparse retrieval using PostgreSQL Full-Text Search (tsvector).
@@ -87,6 +91,8 @@ def sparse_retrieval(
         .order_by(rank_col.desc())
         .limit(limit)
     )
+    if region:
+        stmt = stmt.where(func.lower(Incident.region) == region.strip().lower())
     rows = db.execute(stmt).all()
 
     candidates: list[dict[str, Any]] = []
@@ -125,7 +131,12 @@ def retrieve(db: Session, request: SearchRequest) -> SearchResponse:
     pool_limit = max(30, request.top_k)
 
     if request.mode == "vector":
-        dense_candidates = dense_retrieval(db, query_vec, limit=pool_limit)
+        dense_candidates = dense_retrieval(
+            db,
+            query_vec,
+            limit=pool_limit,
+            region=request.region,
+        )
         total_candidates = len(dense_candidates)
         # In vector mode, rank_before and rank_after match dense_rank
         for doc in dense_candidates:
@@ -136,8 +147,18 @@ def retrieve(db: Session, request: SearchRequest) -> SearchResponse:
         final_list = dense_candidates[: request.top_k]
 
     elif request.mode == "hybrid":
-        dense_candidates = dense_retrieval(db, query_vec, limit=pool_limit)
-        sparse_candidates = sparse_retrieval(db, request.query, limit=pool_limit)
+        dense_candidates = dense_retrieval(
+            db,
+            query_vec,
+            limit=pool_limit,
+            region=request.region,
+        )
+        sparse_candidates = sparse_retrieval(
+            db,
+            request.query,
+            limit=pool_limit,
+            region=request.region,
+        )
         fused = reciprocal_rank_fusion(
             dense_candidates,
             sparse_candidates,
@@ -151,8 +172,18 @@ def retrieve(db: Session, request: SearchRequest) -> SearchResponse:
         final_list = fused[: request.top_k]
 
     else:  # hybrid+rerank
-        dense_candidates = dense_retrieval(db, query_vec, limit=pool_limit)
-        sparse_candidates = sparse_retrieval(db, request.query, limit=pool_limit)
+        dense_candidates = dense_retrieval(
+            db,
+            query_vec,
+            limit=pool_limit,
+            region=request.region,
+        )
+        sparse_candidates = sparse_retrieval(
+            db,
+            request.query,
+            limit=pool_limit,
+            region=request.region,
+        )
         fused = reciprocal_rank_fusion(
             dense_candidates,
             sparse_candidates,

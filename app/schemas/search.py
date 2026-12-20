@@ -21,7 +21,11 @@ class SearchRequest(BaseModel):
         description="Search pipeline mode: 'vector', 'hybrid', or 'hybrid+rerank'",
     )
     category: str | None = Field(default=None, description="Optional target category to boost")
-    region: str | None = Field(default=None, description="Optional geographic region context")
+    region: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Optional exact geographic region filter",
+    )
     weights: RerankerWeightsSchema | None = Field(
         default=None,
         description="Optional custom weights for metadata reranker",

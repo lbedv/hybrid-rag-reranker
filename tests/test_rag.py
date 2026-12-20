@@ -3,7 +3,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
-from app.schemas.rag import RagRequest
+import pytest
+
 from app.schemas.search import SearchResultItem, SearchResponse
 from app.services.rag import CompletionService, generate_rag_response
 
@@ -43,6 +44,25 @@ def test_generate_rag_response_offline():
     assert result.sources[0].title == "Emergency customs inspection hold"
 
 
+def test_generate_rag_response_without_retrieval_results():
+    search_response = SearchResponse(
+        query="missing incident",
+        mode="hybrid+rerank",
+        total_candidates=0,
+        results=[],
+    )
+
+    result = generate_rag_response(
+        query="What happened?",
+        mode="hybrid+rerank",
+        search_response=search_response,
+        service=CompletionService(api_key=""),
+    )
+
+    assert "could not find" in result.answer
+    assert result.sources == []
+
+
 def test_completion_service_uses_mocked_openai_client():
     mock_client = MagicMock()
     mock_client.chat.completions.create.return_value = SimpleNamespace(
@@ -69,6 +89,53 @@ def test_completion_service_uses_mocked_openai_client():
     assert "[1]" in prompt
     assert "Severity: 5" in prompt
     assert "Occurred at: 2026-11-18T00:00:00+00:00" in prompt
+
+
+def test_completion_service_rejects_empty_llm_response():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content="   "))]
+    )
+
+    service = CompletionService(api_key="test-key")
+    service._client = mock_client
+
+    with pytest.raises(RuntimeError, match="empty response"):
+        service.complete("Why was the shipment held?", make_search_response())
+
+
+def test_completion_service_rejects_invalid_citation():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="The shipment was held [99].")
+            )
+        ]
+    )
+
+    service = CompletionService(api_key="test-key")
+    service._client = mock_client
+
+    with pytest.raises(RuntimeError, match="invalid source citations"):
+        service.complete("Why was the shipment held?", make_search_response())
+
+
+def test_completion_service_rejects_answer_without_citations():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="The shipment was held.")
+            )
+        ]
+    )
+
+    service = CompletionService(api_key="test-key")
+    service._client = mock_client
+
+    with pytest.raises(RuntimeError, match="does not contain"):
+        service.complete("Why was the shipment held?", make_search_response())
 
 
 def test_rag_chat_endpoint_with_mocked_retrieval_and_completion():

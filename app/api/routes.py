@@ -44,7 +44,7 @@ def health_check(db: Session = Depends(get_db)):
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Health check failed: {exc}",
+            detail="Health check failed",
         ) from exc
 
 
@@ -86,7 +86,7 @@ def ingest_documents(
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Embedding generation failed: {exc}",
+                detail="Embedding generation failed",
             ) from exc
 
         for idx, emb in zip(missing_indices, computed_embeddings):
@@ -122,7 +122,7 @@ def ingest_documents(
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Database insertion failed: {exc}",
+            detail="Database insertion failed",
         ) from exc
 
     inserted_count = len(inserted_ids)
@@ -150,7 +150,15 @@ def search_documents(
     - mode='hybrid': Dense + Sparse (FTS) fused via RRF.
     - mode='hybrid+rerank': Full two-stage pipeline with Metadata Reranker.
     """
-    return retrieve(db, request)
+    try:
+        return retrieve(db, request)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Retrieval failed",
+        ) from exc
 
 
 @router.post(
@@ -164,9 +172,8 @@ def rag_chat(
 ):
     """Retrieve incidents, then synthesize a grounded answer with numbered citations."""
     search_request = SearchRequest.model_validate(request.model_dump())
-    search_response = retrieve(db, search_request)
-
     try:
+        search_response = retrieve(db, search_request)
         return generate_rag_response(
             query=request.query,
             mode=request.mode,

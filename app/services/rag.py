@@ -1,3 +1,5 @@
+import re
+
 from openai import OpenAI
 
 from app.core.config import settings
@@ -8,7 +10,9 @@ from app.schemas.search import SearchResponse
 class CompletionService:
     def __init__(self, api_key: str | None = None, model: str | None = None):
         raw_key = api_key if api_key is not None else settings.OPENAI_API_KEY
-        self.api_key = raw_key.strip() if (raw_key and raw_key.strip()) else None
+        placeholder = "your_openai_api_key_here"
+        stripped_key = raw_key.strip() if raw_key else None
+        self.api_key = stripped_key if stripped_key and stripped_key != placeholder else None
         self.model = model or settings.COMPLETION_MODEL
         self._client: OpenAI | None = OpenAI(api_key=self.api_key) if self.api_key else None
 
@@ -60,7 +64,22 @@ class CompletionService:
         answer = response.choices[0].message.content
         if not answer or not answer.strip():
             raise RuntimeError("LLM returned an empty response")
-        return answer.strip()
+        answer = answer.strip()
+
+        citation_numbers = {
+            int(number)
+            for number in re.findall(r"\[(\d+)\]", answer)
+        }
+        valid_numbers = set(range(1, len(search_response.results) + 1))
+        if not citation_numbers:
+            raise RuntimeError("LLM response does not contain any source citations")
+        invalid_citations = citation_numbers - valid_numbers
+        if invalid_citations:
+            raise RuntimeError(
+                f"LLM returned invalid source citations: {sorted(invalid_citations)}"
+            )
+
+        return answer
 
 
 completion_service = CompletionService()
