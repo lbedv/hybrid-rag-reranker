@@ -117,7 +117,12 @@ def sparse_retrieval(
     return candidates
 
 
-def retrieve(db: Session, request: SearchRequest) -> SearchResponse:
+def retrieve(
+    db: Session,
+    request: SearchRequest,
+    *,
+    query_embedding: list[float] | None = None,
+) -> SearchResponse:
     """
     Multi-mode retrieval pipeline:
     - 'vector': pgvector dense search only
@@ -125,7 +130,11 @@ def retrieve(db: Session, request: SearchRequest) -> SearchResponse:
     - 'hybrid+rerank': hybrid fused via RRF + Metadata Reranker
     """
     # 1. Compute query vector
-    query_vec = embedding_service.get_embedding(request.query)
+    query_vec = (
+        query_embedding
+        if query_embedding is not None
+        else embedding_service.get_embedding(request.query)
+    )
 
     # 2. Execute retrieval based on selected mode
     pool_limit = max(30, request.top_k)
