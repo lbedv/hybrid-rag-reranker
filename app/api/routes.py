@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -14,6 +16,7 @@ from app.services.retriever import retrieve
 from app.services.rag import generate_rag_response
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.get("/health")
@@ -180,7 +183,8 @@ def rag_chat(
             search_response=search_response,
         )
     except Exception as exc:
+        logger.exception("RAG request failed")
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"RAG generation failed: {exc}",
+            detail="RAG generation failed",
         ) from exc

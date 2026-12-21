@@ -14,9 +14,15 @@ class EmbeddingService:
         self.api_key = stripped_key if stripped_key and stripped_key != placeholder else None
         self.model = model or settings.EMBEDDING_MODEL
         self.dim = dim or settings.EMBEDDING_DIM
+        base_url = settings.OPENAI_BASE_URL
+        if base_url is not None:
+            base_url = base_url.strip() or None
         self._client: OpenAI | None = None
         if self.api_key:
-            self._client = OpenAI(api_key=self.api_key)
+            self._client = OpenAI(
+                api_key=self.api_key,
+                base_url=base_url,
+            )
 
     @property
     def is_live(self) -> bool:
@@ -60,8 +66,18 @@ class EmbeddingService:
             results: list[list[float]] = []
             for i in range(0, len(texts), batch_size):
                 batch = list(texts[i : i + batch_size])
-                response = self._client.embeddings.create(input=batch, model=self.model)
+                response = self._client.embeddings.create(
+                    input=batch,
+                    model=self.model,
+                    dimensions=self.dim,
+                )
                 batch_embeddings = [item.embedding for item in response.data]
+                for embedding in batch_embeddings:
+                    if len(embedding) != self.dim:
+                        raise ValueError(
+                            f"Embedding model {self.model!r} returned {len(embedding)} "
+                            f"dimensions; configured dimension is {self.dim}"
+                        )
                 results.extend(batch_embeddings)
             return results
 

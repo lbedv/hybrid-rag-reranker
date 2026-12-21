@@ -14,7 +14,17 @@ class CompletionService:
         stripped_key = raw_key.strip() if raw_key else None
         self.api_key = stripped_key if stripped_key and stripped_key != placeholder else None
         self.model = model or settings.COMPLETION_MODEL
-        self._client: OpenAI | None = OpenAI(api_key=self.api_key) if self.api_key else None
+        base_url = settings.OPENAI_BASE_URL
+        if base_url is not None:
+            base_url = base_url.strip() or None
+        self._client: OpenAI | None = (
+            OpenAI(
+                api_key=self.api_key,
+                base_url=base_url,
+            )
+            if self.api_key
+            else None
+        )
 
     @property
     def is_live(self) -> bool:

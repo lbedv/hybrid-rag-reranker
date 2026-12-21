@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.config import settings
 from app.schemas.search import SearchResultItem, SearchResponse
 from app.services.rag import CompletionService, generate_rag_response
 
@@ -91,6 +92,25 @@ def test_completion_service_uses_mocked_openai_client():
     assert "Occurred at: 2026-11-18T00:00:00+00:00" in prompt
 
 
+def test_completion_client_uses_configured_base_url(monkeypatch):
+    base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    monkeypatch.setattr(settings, "OPENAI_BASE_URL", base_url)
+
+    with patch("app.services.rag.OpenAI") as openai_client:
+        CompletionService(api_key="test-key")
+
+    openai_client.assert_called_once_with(api_key="test-key", base_url=base_url)
+
+
+def test_completion_client_uses_sdk_default_for_blank_base_url(monkeypatch):
+    monkeypatch.setattr(settings, "OPENAI_BASE_URL", "  ")
+
+    with patch("app.services.rag.OpenAI") as openai_client:
+        CompletionService(api_key="test-key")
+
+    openai_client.assert_called_once_with(api_key="test-key", base_url=None)
+
+
 def test_completion_service_rejects_empty_llm_response():
     mock_client = MagicMock()
     mock_client.chat.completions.create.return_value = SimpleNamespace(
@@ -165,3 +185,24 @@ def test_rag_chat_endpoint_with_mocked_retrieval_and_completion():
     data = response.json()
     assert "[1]" in data["answer"]
     assert data["sources"][0]["citation"] == 1
+
+
+def test_rag_chat_endpoint_does_not_expose_upstream_error():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.api import routes
+
+    with patch.object(
+        routes,
+        "retrieve",
+        side_effect=RuntimeError("upstream details must remain private"),
+    ):
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/rag/chat",
+                json={"query": "test", "mode": "hybrid"},
+            )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "RAG generation failed"
+    assert "upstream details" not in response.text
