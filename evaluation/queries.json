@@ -1,12 +1,14 @@
 {
   "reference_now": "2026-11-20T12:00:00+00:00",
   "top_k": 50,
+  "label_status": "source_audited_user_review_recommended",
+  "label_note": "Relevant groups were checked against the titles and descriptions of all 100 sample incidents. This audit used source text only, not retriever output; user review is still recommended.",
   "queries": [
     {
-      "id": "long-beach-port-congestion",
-      "query": "Port congestion container dwell time Long Beach",
+      "id": "long-beach-paraphrase-1",
+      "query": "Container dwell times have surged at Long Beach. Find the related incidents.",
+      "type": "paraphrase",
       "split": "tuning",
-      "category": "delay",
       "relevant_ids": [
         "9ca5e76f-8b21-59f9-ab80-d0a45af17470",
         "bb7c0cd7-7345-58aa-a31a-aba3a0af08de",
@@ -20,10 +22,61 @@
       ]
     },
     {
-      "id": "rhine-drought-grounding",
-      "query": "Barge grounding Rhine River drought",
+      "id": "long-beach-paraphrase-2",
+      "query": "Reports of backed-up containers waiting to leave the Port of Long Beach",
+      "type": "paraphrase",
       "split": "tuning",
-      "category": "delay",
+      "relevant_ids": [
+        "9ca5e76f-8b21-59f9-ab80-d0a45af17470",
+        "bb7c0cd7-7345-58aa-a31a-aba3a0af08de",
+        "f8da6522-65c0-53ce-9424-6e248246a260",
+        "246144e3-e739-5f80-97ad-631b95c752da",
+        "04fe1b9a-15f6-548e-804c-a546bf9bab5b",
+        "ca32c9d3-ff71-5197-9d4e-f29519a11653",
+        "b8eb825b-a782-53f7-b7d1-07c84f6132e4",
+        "3aad2383-9a2f-547d-90a7-07d2f6f6bb01",
+        "47b58a08-7df8-56f8-a305-f7902da34f81"
+      ]
+    },
+    {
+      "id": "long-beach-question-1",
+      "query": "Why are shipments spending longer than usual at Long Beach port?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "9ca5e76f-8b21-59f9-ab80-d0a45af17470",
+        "bb7c0cd7-7345-58aa-a31a-aba3a0af08de",
+        "f8da6522-65c0-53ce-9424-6e248246a260",
+        "246144e3-e739-5f80-97ad-631b95c752da",
+        "04fe1b9a-15f6-548e-804c-a546bf9bab5b",
+        "ca32c9d3-ff71-5197-9d4e-f29519a11653",
+        "b8eb825b-a782-53f7-b7d1-07c84f6132e4",
+        "3aad2383-9a2f-547d-90a7-07d2f6f6bb01",
+        "47b58a08-7df8-56f8-a305-f7902da34f81"
+      ]
+    },
+    {
+      "id": "long-beach-question-2",
+      "query": "Which incidents describe congestion delaying containers at Long Beach?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "9ca5e76f-8b21-59f9-ab80-d0a45af17470",
+        "bb7c0cd7-7345-58aa-a31a-aba3a0af08de",
+        "f8da6522-65c0-53ce-9424-6e248246a260",
+        "246144e3-e739-5f80-97ad-631b95c752da",
+        "04fe1b9a-15f6-548e-804c-a546bf9bab5b",
+        "ca32c9d3-ff71-5197-9d4e-f29519a11653",
+        "b8eb825b-a782-53f7-b7d1-07c84f6132e4",
+        "3aad2383-9a2f-547d-90a7-07d2f6f6bb01",
+        "47b58a08-7df8-56f8-a305-f7902da34f81"
+      ]
+    },
+    {
+      "id": "rhine-paraphrase-1",
+      "query": "Low water stranded cargo barges on the Rhine during a drought.",
+      "type": "paraphrase",
+      "split": "tuning",
       "relevant_ids": [
         "4c467e3f-6898-5364-8bad-764340a60f5c",
         "09b993da-9978-5280-b30b-2eb56ffc5d43",
@@ -37,10 +90,61 @@
       ]
     },
     {
-      "id": "warehouse-agv-collision",
-      "query": "Warehouse automated guided vehicle AGV sensor failure collision",
+      "id": "rhine-paraphrase-2",
+      "query": "Drought-related grounding incidents affecting freight boats on the Rhine",
+      "type": "paraphrase",
       "split": "tuning",
-      "category": "hardware",
+      "relevant_ids": [
+        "4c467e3f-6898-5364-8bad-764340a60f5c",
+        "09b993da-9978-5280-b30b-2eb56ffc5d43",
+        "19cf2706-7b5b-5271-ae69-21682aec8aaf",
+        "17cd40f1-3539-5008-8728-bdee3ee3e015",
+        "5e209958-d00d-5a7b-b493-ee5519986569",
+        "49ab8fa4-5064-5a65-9ff6-66567e6a1105",
+        "4d2a5d2c-39b4-5528-90f0-2c6843c8ad40",
+        "0ff655b6-31bb-5c61-87f2-b26d2eba0063",
+        "903448e6-adb1-514f-8b19-6917251706ff"
+      ]
+    },
+    {
+      "id": "rhine-question-1",
+      "query": "What stopped barges from moving along the Rhine?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "4c467e3f-6898-5364-8bad-764340a60f5c",
+        "09b993da-9978-5280-b30b-2eb56ffc5d43",
+        "19cf2706-7b5b-5271-ae69-21682aec8aaf",
+        "17cd40f1-3539-5008-8728-bdee3ee3e015",
+        "5e209958-d00d-5a7b-b493-ee5519986569",
+        "49ab8fa4-5064-5a65-9ff6-66567e6a1105",
+        "4d2a5d2c-39b4-5528-90f0-2c6843c8ad40",
+        "0ff655b6-31bb-5c61-87f2-b26d2eba0063",
+        "903448e6-adb1-514f-8b19-6917251706ff"
+      ]
+    },
+    {
+      "id": "rhine-question-2",
+      "query": "Did low river levels disrupt cargo transport on the Rhine?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "4c467e3f-6898-5364-8bad-764340a60f5c",
+        "09b993da-9978-5280-b30b-2eb56ffc5d43",
+        "19cf2706-7b5b-5271-ae69-21682aec8aaf",
+        "17cd40f1-3539-5008-8728-bdee3ee3e015",
+        "5e209958-d00d-5a7b-b493-ee5519986569",
+        "49ab8fa4-5064-5a65-9ff6-66567e6a1105",
+        "4d2a5d2c-39b4-5528-90f0-2c6843c8ad40",
+        "0ff655b6-31bb-5c61-87f2-b26d2eba0063",
+        "903448e6-adb1-514f-8b19-6917251706ff"
+      ]
+    },
+    {
+      "id": "agv-paraphrase-1",
+      "query": "Warehouse robot crashes caused by faulty navigation sensors",
+      "type": "paraphrase",
+      "split": "tuning",
       "relevant_ids": [
         "c0009f6e-8e98-5c9d-a9cb-a51325906a90",
         "f56666c3-140f-52bc-8862-78047ba91576",
@@ -54,10 +158,61 @@
       ]
     },
     {
-      "id": "pharma-counterfeit-seals",
-      "query": "Counterfeit tamper-evident seals detected pharmaceutical container",
+      "id": "agv-paraphrase-2",
+      "query": "Automated guided vehicle sensor malfunction with collision",
+      "type": "paraphrase",
       "split": "tuning",
-      "category": "security",
+      "relevant_ids": [
+        "c0009f6e-8e98-5c9d-a9cb-a51325906a90",
+        "f56666c3-140f-52bc-8862-78047ba91576",
+        "83a7d3fa-ac42-5d0c-ac29-f09e63dd47db",
+        "f7e64b65-72c7-5d1f-95bc-5bb1b67070c1",
+        "4593a53e-9a23-533a-a2be-ab75f2417d95",
+        "40cfe05b-de53-5328-8bab-28e5c75127a4",
+        "2dd06592-7920-583c-9d4e-65981da2f09f",
+        "4a67f97f-ce32-58d7-8eb6-730d11d128ae",
+        "2c8214d1-28e9-50ed-a999-50125d4de656"
+      ]
+    },
+    {
+      "id": "agv-question-1",
+      "query": "Were any warehouse AGVs involved in accidents?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "c0009f6e-8e98-5c9d-a9cb-a51325906a90",
+        "f56666c3-140f-52bc-8862-78047ba91576",
+        "83a7d3fa-ac42-5d0c-ac29-f09e63dd47db",
+        "f7e64b65-72c7-5d1f-95bc-5bb1b67070c1",
+        "4593a53e-9a23-533a-a2be-ab75f2417d95",
+        "40cfe05b-de53-5328-8bab-28e5c75127a4",
+        "2dd06592-7920-583c-9d4e-65981da2f09f",
+        "4a67f97f-ce32-58d7-8eb6-730d11d128ae",
+        "2c8214d1-28e9-50ed-a999-50125d4de656"
+      ]
+    },
+    {
+      "id": "agv-question-2",
+      "query": "What caused the collision involving a warehouse vehicle?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "c0009f6e-8e98-5c9d-a9cb-a51325906a90",
+        "f56666c3-140f-52bc-8862-78047ba91576",
+        "83a7d3fa-ac42-5d0c-ac29-f09e63dd47db",
+        "f7e64b65-72c7-5d1f-95bc-5bb1b67070c1",
+        "4593a53e-9a23-533a-a2be-ab75f2417d95",
+        "40cfe05b-de53-5328-8bab-28e5c75127a4",
+        "2dd06592-7920-583c-9d4e-65981da2f09f",
+        "4a67f97f-ce32-58d7-8eb6-730d11d128ae",
+        "2c8214d1-28e9-50ed-a999-50125d4de656"
+      ]
+    },
+    {
+      "id": "seals-paraphrase-1",
+      "query": "Fake security seals found on pharmaceutical shipments",
+      "type": "paraphrase",
+      "split": "tuning",
       "relevant_ids": [
         "67a096ed-2f7f-5720-a804-a8f10360da46",
         "f82a177a-7dcc-5e74-8c7d-8dc23bc833c8",
@@ -71,10 +226,61 @@
       ]
     },
     {
-      "id": "undeclared-lithium-battery-audit",
-      "query": "Customs audit discovering undeclared lithium-ion battery modules",
+      "id": "seals-paraphrase-2",
+      "query": "Tamper-evident seal counterfeiting on medicine containers",
+      "type": "paraphrase",
       "split": "tuning",
-      "category": "compliance",
+      "relevant_ids": [
+        "67a096ed-2f7f-5720-a804-a8f10360da46",
+        "f82a177a-7dcc-5e74-8c7d-8dc23bc833c8",
+        "05ad3c8e-7747-5dff-832e-d9cd9572f9e2",
+        "81909789-a71c-59be-b564-56d9638c7f0b",
+        "5bb09a1c-d080-5648-bf08-5a54e1e77291",
+        "6aad8080-24f3-5a9d-959a-e610e492f6d1",
+        "c1a8b270-31d1-51a5-8d32-eff6e70cf55c",
+        "6506cd41-7c2e-56ce-9819-da6c37e8698e",
+        "7a05c6c4-5ede-59ed-865e-6b9c558db52b"
+      ]
+    },
+    {
+      "id": "seals-question-1",
+      "query": "Did inspectors find counterfeit seals on drug cargo?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "67a096ed-2f7f-5720-a804-a8f10360da46",
+        "f82a177a-7dcc-5e74-8c7d-8dc23bc833c8",
+        "05ad3c8e-7747-5dff-832e-d9cd9572f9e2",
+        "81909789-a71c-59be-b564-56d9638c7f0b",
+        "5bb09a1c-d080-5648-bf08-5a54e1e77291",
+        "6aad8080-24f3-5a9d-959a-e610e492f6d1",
+        "c1a8b270-31d1-51a5-8d32-eff6e70cf55c",
+        "6506cd41-7c2e-56ce-9819-da6c37e8698e",
+        "7a05c6c4-5ede-59ed-865e-6b9c558db52b"
+      ]
+    },
+    {
+      "id": "seals-question-2",
+      "query": "Which incidents raised concerns about the integrity of pharmaceutical container seals?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "67a096ed-2f7f-5720-a804-a8f10360da46",
+        "f82a177a-7dcc-5e74-8c7d-8dc23bc833c8",
+        "05ad3c8e-7747-5dff-832e-d9cd9572f9e2",
+        "81909789-a71c-59be-b564-56d9638c7f0b",
+        "5bb09a1c-d080-5648-bf08-5a54e1e77291",
+        "6aad8080-24f3-5a9d-959a-e610e492f6d1",
+        "c1a8b270-31d1-51a5-8d32-eff6e70cf55c",
+        "6506cd41-7c2e-56ce-9819-da6c37e8698e",
+        "7a05c6c4-5ede-59ed-865e-6b9c558db52b"
+      ]
+    },
+    {
+      "id": "battery-paraphrase-1",
+      "query": "Undeclared lithium-ion modules discovered during customs inspections",
+      "type": "paraphrase",
+      "split": "test",
       "relevant_ids": [
         "3c372744-98ea-518c-b09f-8e141378aee8",
         "a98b554c-4a6a-54cc-903e-2291f25af23e",
@@ -88,10 +294,61 @@
       ]
     },
     {
-      "id": "transpacific-fiber-outage",
-      "query": "Subsea fiber optic cable cut transpacific logistics EDI",
-      "split": "tuning",
-      "category": "network",
+      "id": "battery-paraphrase-2",
+      "query": "Battery cargo missing from import declarations",
+      "type": "paraphrase",
+      "split": "test",
+      "relevant_ids": [
+        "3c372744-98ea-518c-b09f-8e141378aee8",
+        "a98b554c-4a6a-54cc-903e-2291f25af23e",
+        "ed1eb2bd-c8cd-5f92-8ece-17d43afa1bab",
+        "77df8417-027a-5af1-beba-dffb8f7de772",
+        "b16eeb27-5ef7-5a40-a4fb-647dc735cd71",
+        "d2432b1d-ffe6-5cb9-a440-e7e88584883e",
+        "bbdca2cf-1511-50cf-bac3-0b5ab453660b",
+        "b2879e4f-7401-5ffa-aa25-8b1a52c94a8b",
+        "8ef19da4-b129-5194-9392-6284839147ef"
+      ]
+    },
+    {
+      "id": "battery-question-1",
+      "query": "Which customs audits found lithium batteries that were not declared?",
+      "type": "natural_question",
+      "split": "test",
+      "relevant_ids": [
+        "3c372744-98ea-518c-b09f-8e141378aee8",
+        "a98b554c-4a6a-54cc-903e-2291f25af23e",
+        "ed1eb2bd-c8cd-5f92-8ece-17d43afa1bab",
+        "77df8417-027a-5af1-beba-dffb8f7de772",
+        "b16eeb27-5ef7-5a40-a4fb-647dc735cd71",
+        "d2432b1d-ffe6-5cb9-a440-e7e88584883e",
+        "bbdca2cf-1511-50cf-bac3-0b5ab453660b",
+        "b2879e4f-7401-5ffa-aa25-8b1a52c94a8b",
+        "8ef19da4-b129-5194-9392-6284839147ef"
+      ]
+    },
+    {
+      "id": "battery-question-2",
+      "query": "Were any shipments investigated for undeclared battery modules?",
+      "type": "natural_question",
+      "split": "test",
+      "relevant_ids": [
+        "3c372744-98ea-518c-b09f-8e141378aee8",
+        "a98b554c-4a6a-54cc-903e-2291f25af23e",
+        "ed1eb2bd-c8cd-5f92-8ece-17d43afa1bab",
+        "77df8417-027a-5af1-beba-dffb8f7de772",
+        "b16eeb27-5ef7-5a40-a4fb-647dc735cd71",
+        "d2432b1d-ffe6-5cb9-a440-e7e88584883e",
+        "bbdca2cf-1511-50cf-bac3-0b5ab453660b",
+        "b2879e4f-7401-5ffa-aa25-8b1a52c94a8b",
+        "8ef19da4-b129-5194-9392-6284839147ef"
+      ]
+    },
+    {
+      "id": "fiber-paraphrase-1",
+      "query": "Submarine communications cable damage interrupted logistics EDI",
+      "type": "paraphrase",
+      "split": "test",
       "relevant_ids": [
         "76f4a140-9635-562d-b037-a05ea9350750",
         "5b6c3382-7a98-52dc-a577-204d8959cf00",
@@ -105,10 +362,61 @@
       ]
     },
     {
-      "id": "stolen-smartphone-pallets",
-      "query": "Stolen high-value pallet smartphones distribution warehouse",
-      "split": "tuning",
-      "category": "lost",
+      "id": "fiber-paraphrase-2",
+      "query": "Undersea fiber cut disrupting trans-Pacific freight data exchange",
+      "type": "paraphrase",
+      "split": "test",
+      "relevant_ids": [
+        "76f4a140-9635-562d-b037-a05ea9350750",
+        "5b6c3382-7a98-52dc-a577-204d8959cf00",
+        "d5bc1d14-5ba2-529f-9136-925a099651e4",
+        "ca1fdd12-8120-5491-95f9-acbb2733993d",
+        "b531be2f-71f7-57e5-b5dc-fd15802b61af",
+        "c095114b-bcd0-5730-8e61-b96539162c0b",
+        "d2041c8a-8708-5f94-8e97-23f9a6ffeb02",
+        "7b45a2f8-4998-5f0a-a062-d019de392d91",
+        "6788c8b0-90bd-55be-bb16-fff7a91ea1cd"
+      ]
+    },
+    {
+      "id": "fiber-question-1",
+      "query": "Did a subsea cable failure affect logistics systems?",
+      "type": "natural_question",
+      "split": "test",
+      "relevant_ids": [
+        "76f4a140-9635-562d-b037-a05ea9350750",
+        "5b6c3382-7a98-52dc-a577-204d8959cf00",
+        "d5bc1d14-5ba2-529f-9136-925a099651e4",
+        "ca1fdd12-8120-5491-95f9-acbb2733993d",
+        "b531be2f-71f7-57e5-b5dc-fd15802b61af",
+        "c095114b-bcd0-5730-8e61-b96539162c0b",
+        "d2041c8a-8708-5f94-8e97-23f9a6ffeb02",
+        "7b45a2f8-4998-5f0a-a062-d019de392d91",
+        "6788c8b0-90bd-55be-bb16-fff7a91ea1cd"
+      ]
+    },
+    {
+      "id": "fiber-question-2",
+      "query": "What interrupted electronic data interchange across the Pacific?",
+      "type": "natural_question",
+      "split": "test",
+      "relevant_ids": [
+        "76f4a140-9635-562d-b037-a05ea9350750",
+        "5b6c3382-7a98-52dc-a577-204d8959cf00",
+        "d5bc1d14-5ba2-529f-9136-925a099651e4",
+        "ca1fdd12-8120-5491-95f9-acbb2733993d",
+        "b531be2f-71f7-57e5-b5dc-fd15802b61af",
+        "c095114b-bcd0-5730-8e61-b96539162c0b",
+        "d2041c8a-8708-5f94-8e97-23f9a6ffeb02",
+        "7b45a2f8-4998-5f0a-a062-d019de392d91",
+        "6788c8b0-90bd-55be-bb16-fff7a91ea1cd"
+      ]
+    },
+    {
+      "id": "phone-paraphrase-1",
+      "query": "Theft of valuable smartphone pallets from distribution centers",
+      "type": "paraphrase",
+      "split": "test",
       "relevant_ids": [
         "00ff3cb3-960d-5c74-a942-bac3c34e68ba",
         "4fe5cad2-8a55-5c6d-b2bf-3b0e42a5df2c",
@@ -122,10 +430,61 @@
       ]
     },
     {
-      "id": "solar-panel-rail-damage",
-      "query": "Damaged solar panel pallets intermodal rail hump switching",
+      "id": "phone-paraphrase-2",
+      "query": "Missing mobile phone cargo stolen from a warehouse",
+      "type": "paraphrase",
+      "split": "test",
+      "relevant_ids": [
+        "00ff3cb3-960d-5c74-a942-bac3c34e68ba",
+        "4fe5cad2-8a55-5c6d-b2bf-3b0e42a5df2c",
+        "d63f3b3c-bfde-59fa-8514-99dda2e79d94",
+        "8c2efbb0-9dc6-5325-b966-35a03ad71993",
+        "e989f911-deae-5115-944d-24bf32745ec7",
+        "5f57c041-fdff-550f-97bf-16e3559c533a",
+        "c8094546-a658-579c-93d7-12a53f0c7171",
+        "6ff412d3-05ce-5f06-9df0-0c5df2471183",
+        "2b7f4675-0d78-5f38-8ced-95dd0688b276"
+      ]
+    },
+    {
+      "id": "phone-question-1",
+      "query": "Were pallets of smartphones reported stolen?",
+      "type": "natural_question",
+      "split": "test",
+      "relevant_ids": [
+        "00ff3cb3-960d-5c74-a942-bac3c34e68ba",
+        "4fe5cad2-8a55-5c6d-b2bf-3b0e42a5df2c",
+        "d63f3b3c-bfde-59fa-8514-99dda2e79d94",
+        "8c2efbb0-9dc6-5325-b966-35a03ad71993",
+        "e989f911-deae-5115-944d-24bf32745ec7",
+        "5f57c041-fdff-550f-97bf-16e3559c533a",
+        "c8094546-a658-579c-93d7-12a53f0c7171",
+        "6ff412d3-05ce-5f06-9df0-0c5df2471183",
+        "2b7f4675-0d78-5f38-8ced-95dd0688b276"
+      ]
+    },
+    {
+      "id": "phone-question-2",
+      "query": "Where did high-value phone shipments go missing?",
+      "type": "natural_question",
+      "split": "test",
+      "relevant_ids": [
+        "00ff3cb3-960d-5c74-a942-bac3c34e68ba",
+        "4fe5cad2-8a55-5c6d-b2bf-3b0e42a5df2c",
+        "d63f3b3c-bfde-59fa-8514-99dda2e79d94",
+        "8c2efbb0-9dc6-5325-b966-35a03ad71993",
+        "e989f911-deae-5115-944d-24bf32745ec7",
+        "5f57c041-fdff-550f-97bf-16e3559c533a",
+        "c8094546-a658-579c-93d7-12a53f0c7171",
+        "6ff412d3-05ce-5f06-9df0-0c5df2471183",
+        "2b7f4675-0d78-5f38-8ced-95dd0688b276"
+      ]
+    },
+    {
+      "id": "solar-paraphrase-1",
+      "query": "Solar modules damaged during intermodal rail yard handling",
+      "type": "paraphrase",
       "split": "tuning",
-      "category": "damage",
       "relevant_ids": [
         "16a00208-fcac-5977-8e06-6a973d8dcef6",
         "0e3f6e48-4bee-5ace-926c-196d0b1e8049",
@@ -139,10 +498,61 @@
       ]
     },
     {
-      "id": "chemical-drum-spill",
-      "query": "Forklift puncture chemical drum hazardous spill",
+      "id": "solar-paraphrase-2",
+      "query": "Broken photovoltaic panels after rail hump switching",
+      "type": "paraphrase",
       "split": "tuning",
-      "category": "damage",
+      "relevant_ids": [
+        "16a00208-fcac-5977-8e06-6a973d8dcef6",
+        "0e3f6e48-4bee-5ace-926c-196d0b1e8049",
+        "a7659f2b-64ee-5370-8509-7da78e584193",
+        "78b137e3-c7e0-5e8c-8181-47c79e207117",
+        "86621dce-7019-5ec4-9184-85ca21ded7cb",
+        "c7a328ea-3ab0-5043-8b35-ce2d2b103b25",
+        "65eddee5-849e-5f9c-b6ed-cc9a0ed5580a",
+        "6aa52e19-d0d1-5cb8-8b03-be995f461af0",
+        "ab6cedee-4c37-56ac-bb49-c69bdeb82d5d"
+      ]
+    },
+    {
+      "id": "solar-question-1",
+      "query": "What happened to solar panel pallets during rail transfer?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "16a00208-fcac-5977-8e06-6a973d8dcef6",
+        "0e3f6e48-4bee-5ace-926c-196d0b1e8049",
+        "a7659f2b-64ee-5370-8509-7da78e584193",
+        "78b137e3-c7e0-5e8c-8181-47c79e207117",
+        "86621dce-7019-5ec4-9184-85ca21ded7cb",
+        "c7a328ea-3ab0-5043-8b35-ce2d2b103b25",
+        "65eddee5-849e-5f9c-b6ed-cc9a0ed5580a",
+        "6aa52e19-d0d1-5cb8-8b03-be995f461af0",
+        "ab6cedee-4c37-56ac-bb49-c69bdeb82d5d"
+      ]
+    },
+    {
+      "id": "solar-question-2",
+      "query": "Were solar shipments damaged while rail cars were being switched?",
+      "type": "natural_question",
+      "split": "tuning",
+      "relevant_ids": [
+        "16a00208-fcac-5977-8e06-6a973d8dcef6",
+        "0e3f6e48-4bee-5ace-926c-196d0b1e8049",
+        "a7659f2b-64ee-5370-8509-7da78e584193",
+        "78b137e3-c7e0-5e8c-8181-47c79e207117",
+        "86621dce-7019-5ec4-9184-85ca21ded7cb",
+        "c7a328ea-3ab0-5043-8b35-ce2d2b103b25",
+        "65eddee5-849e-5f9c-b6ed-cc9a0ed5580a",
+        "6aa52e19-d0d1-5cb8-8b03-be995f461af0",
+        "ab6cedee-4c37-56ac-bb49-c69bdeb82d5d"
+      ]
+    },
+    {
+      "id": "chemical-paraphrase-1",
+      "query": "Forklift punctures a hazardous chemical barrel, causing a spill",
+      "type": "paraphrase",
+      "split": "tuning",
       "relevant_ids": [
         "bc6a5ee9-4471-5db2-b2c1-6f75f76433c7",
         "255b861d-300a-5813-89cf-2642183755cd",
@@ -156,49 +566,54 @@
       ]
     },
     {
-      "id": "rotterdam-semiconductor-hold",
-      "query": "Rotterdam semiconductor customs",
-      "split": "test",
-      "category": "customs",
-      "region": "EU-West",
+      "id": "chemical-paraphrase-2",
+      "query": "Chemical drum leakage after a warehouse handling accident",
+      "type": "paraphrase",
+      "split": "tuning",
       "relevant_ids": [
-        "6a77fce8-3205-5d3c-8de0-f603ae1e4b8d",
-        "96a66b75-48b3-547c-984f-adfd735fe735"
+        "bc6a5ee9-4471-5db2-b2c1-6f75f76433c7",
+        "255b861d-300a-5813-89cf-2642183755cd",
+        "1d648a04-f289-5697-b233-fe8990676e4f",
+        "0d5c24bc-78a0-50c9-95f5-2354219c7dc4",
+        "647b32a3-fdb9-5f59-bce4-08fab8b42241",
+        "d21955f5-72c7-5454-a916-3cf7bd532104",
+        "243ae31a-1e5d-5fbf-a03d-b3942b172b66",
+        "bdba655f-4188-5633-8ba6-8dee1156fd6d",
+        "9e59f918-1537-5fcf-b78a-e19a156636ea"
       ]
     },
     {
-      "id": "airport-blizzard-tarmac-delay",
-      "query": "Airport cargo tarmac delay extreme winter blizzard",
-      "split": "test",
-      "category": "delay",
+      "id": "chemical-question-1",
+      "query": "Did a forklift puncture a drum and release hazardous material?",
+      "type": "natural_question",
+      "split": "tuning",
       "relevant_ids": [
-        "da5d8126-9a01-531d-a1b3-bee44b519062",
-        "ebcb1759-c1d4-5a15-a5fc-413eee544f93",
-        "2e08c200-6c21-5014-8949-5508b07ab8d8",
-        "d9a0c7e6-9b43-5d2c-88fd-5441c3003628",
-        "d23e6be1-f15f-5a0d-a59a-3cde9b8ad343",
-        "6c9e9731-4445-554d-b4b9-08ed4cd1d7da",
-        "d8dff318-484c-545a-8781-3e5d2a7f0b20",
-        "0fa723d5-83e2-5eb2-993d-bf9d4ce351cb",
-        "08e1f4e0-ce8c-5dfc-be68-ddc95c15a3fd"
+        "bc6a5ee9-4471-5db2-b2c1-6f75f76433c7",
+        "255b861d-300a-5813-89cf-2642183755cd",
+        "1d648a04-f289-5697-b233-fe8990676e4f",
+        "0d5c24bc-78a0-50c9-95f5-2354219c7dc4",
+        "647b32a3-fdb9-5f59-bce4-08fab8b42241",
+        "d21955f5-72c7-5454-a916-3cf7bd532104",
+        "243ae31a-1e5d-5fbf-a03d-b3942b172b66",
+        "bdba655f-4188-5633-8ba6-8dee1156fd6d",
+        "9e59f918-1537-5fcf-b78a-e19a156636ea"
       ]
     },
     {
-      "id": "rotterdam-gate-database-lock",
-      "query": "ERR-PORT-ROTTERDAM-882",
-      "split": "test",
-      "category": "network",
+      "id": "chemical-question-2",
+      "query": "Which incidents involved chemical spills from damaged drums?",
+      "type": "natural_question",
+      "split": "tuning",
       "relevant_ids": [
-        "9470ae23-cd48-5ea8-89d7-72d9842cda6e"
-      ]
-    },
-    {
-      "id": "vaccine-cold-chain-failure",
-      "query": "Catastrophic reefer cooling system failure pediatric vaccines",
-      "split": "test",
-      "category": "damage",
-      "relevant_ids": [
-        "acb45b3f-7feb-51db-b8d8-efe4ac45ca4a"
+        "bc6a5ee9-4471-5db2-b2c1-6f75f76433c7",
+        "255b861d-300a-5813-89cf-2642183755cd",
+        "1d648a04-f289-5697-b233-fe8990676e4f",
+        "0d5c24bc-78a0-50c9-95f5-2354219c7dc4",
+        "647b32a3-fdb9-5f59-bce4-08fab8b42241",
+        "d21955f5-72c7-5454-a916-3cf7bd532104",
+        "243ae31a-1e5d-5fbf-a03d-b3942b172b66",
+        "bdba655f-4188-5633-8ba6-8dee1156fd6d",
+        "9e59f918-1537-5fcf-b78a-e19a156636ea"
       ]
     }
   ]

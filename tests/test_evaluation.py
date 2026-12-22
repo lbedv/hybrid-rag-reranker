@@ -36,40 +36,47 @@ def make_result(
     )
 
 
-def test_evaluation_queries_have_fixed_tuning_and_test_splits():
+def test_evaluation_queries_have_24_tuning_and_12_test_split():
     dataset = load_queries()
 
-    assert len(dataset["queries"]) == 13
-    assert sum(query["split"] == "tuning" for query in dataset["queries"]) == 9
-    assert sum(query["split"] == "test" for query in dataset["queries"]) == 4
+    assert len(dataset["queries"]) == 36
+    assert sum(query["split"] == "tuning" for query in dataset["queries"]) == 24
+    assert sum(query["split"] == "test" for query in dataset["queries"]) == 12
+    assert dataset["label_status"] == "source_audited_user_review_recommended"
+    tuning_labels = {
+        incident_id
+        for query in dataset["queries"]
+        if query["split"] == "tuning"
+        for incident_id in query["relevant_ids"]
+    }
+    test_labels = {
+        incident_id
+        for query in dataset["queries"]
+        if query["split"] == "test"
+        for incident_id in query["relevant_ids"]
+    }
+    assert tuning_labels.isdisjoint(test_labels)
 
 
-def test_proposed_queries_include_manual_labels_for_user_review():
-    path = Path("evaluation/proposed_queries.json")
-    proposals = json.loads(path.read_text(encoding="utf-8"))
+def test_evaluation_labels_are_source_audited_not_retriever_derived():
+    dataset = load_queries()
     sample = json.loads(
         Path("data/sample_incidents.json").read_text(encoding="utf-8")
     )
     sample_ids = {incident["id"] for incident in sample}
 
-    assert proposals["label_status"] == "proposed_for_user_review"
-    assert "no retriever output was used" in proposals["label_note"]
-    assert len(proposals["queries"]) >= 30
-    assert len({query["id"] for query in proposals["queries"]}) == len(
-        proposals["queries"]
-    )
-    assert {query["type"] for query in proposals["queries"]} == {
+    assert "not retriever output" in dataset["label_note"]
+    assert {query["type"] for query in dataset["queries"]} == {
         "paraphrase",
         "natural_question",
     }
-    assert all(
-        query["relevance_group"] in proposals["relevance_groups"]
-        for query in proposals["queries"]
+    assert len({query["id"] for query in dataset["queries"]}) == len(
+        dataset["queries"]
     )
     assert all(
         relevant_id in sample_ids
-        for group in proposals["relevance_groups"].values()
-        for relevant_id in group
+        for query in dataset["queries"]
+        for relevant_id in query["relevant_ids"]
     )
 
 

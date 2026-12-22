@@ -89,12 +89,12 @@ class EmbeddingCache:
 def load_queries(path: Path = QUERY_FILE) -> dict[str, Any]:
     dataset = json.loads(path.read_text(encoding="utf-8"))
     queries = dataset.get("queries")
-    if not isinstance(queries, list) or not 12 <= len(queries) <= 15:
-        raise ValueError("Evaluation dataset must contain 12-15 queries")
-    if sum(query.get("split") == "tuning" for query in queries) < 9:
-        raise ValueError("Evaluation dataset must contain at least 9 tuning queries")
-    if sum(query.get("split") == "test" for query in queries) < 4:
-        raise ValueError("Evaluation dataset must contain at least 4 test queries")
+    if not isinstance(queries, list) or len(queries) < 30:
+        raise ValueError("Evaluation dataset must contain at least 30 queries")
+    if sum(query.get("split") == "tuning" for query in queries) < 24:
+        raise ValueError("Evaluation dataset must contain at least 24 tuning queries")
+    if sum(query.get("split") == "test" for query in queries) < 12:
+        raise ValueError("Evaluation dataset must contain at least 12 test queries")
 
     ids: set[str] = set()
     query_ids: set[str] = set()
