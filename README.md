@@ -59,20 +59,12 @@ cp .env.example .env
 
 ### Live Gemini API Verification
 
-Live verification completed with Gemini embeddings (`gemini-embedding-001`, 1536 dimensions) and the completion model `gemini-3.5-flash-lite`:
+Live API smoke verification completed with Gemini embeddings (`gemini-embedding-001`, 1536 dimensions) and the completion model `gemini-3.5-flash-lite`:
 
 - Ingestion: **100/100** sample incidents inserted; all stored vectors had 1536 dimensions.
-- Held-out `test` split (4 queries, `top_k=50`):
-
-  | Mode | MRR | hit@3 |
-  |---|---:|---:|
-  | `vector` | 1.000 | 1.000 |
-  | `hybrid` | 1.000 | 1.000 |
-  | `hybrid+rerank` | 1.000 | 1.000 |
-
 - Live RAG: **3/3** requests returned answers with source citations.
 
-These are results on the small synthetic dataset, not a measure of production retrieval quality.
+See Retrieval Evaluation below for the current 36-query benchmark results.
 
 ### 2. Start PostgreSQL with `pgvector`
 ```bash
@@ -139,20 +131,20 @@ Run the held-out test split:
 python evaluation/simple_eval.py --split test
 ```
 
-The script selects reranker weights using only the 9-query tuning split (grid search over 8 weight combinations), then evaluates all four modes on the separate 4-query test split. It reports MRR, hit@3, recall@10, nDCG@10, and mean first relevant rank. Use `--split tuning` to inspect tuning performance or `--split all` to run the full query set. The reference timestamp and labeled relevant IDs are in `evaluation/queries.json`.
+The 36-query set contains paraphrases and natural-language questions. Its topics are split before evaluation: 24 tuning queries and 12 held-out test queries, with no relevant incident IDs shared across splits. The script selects reranker weights using only the tuning split (grid search over 8 weight combinations), then evaluates all four modes on the test split. It reports MRR, hit@3, recall@10, nDCG@10, and mean first relevant rank. Use `--split tuning` to inspect tuning performance or `--split all` to run the full query set. Relevance groups were audited against the sample incident text without retriever output; user review is still recommended. The reference timestamp and labels are in `evaluation/queries.json`.
 
-Measured test results from an actual run on a disposable PostgreSQL database seeded with all 100 sample incidents, using deterministic offline fallback embeddings (configured model name: `text-embedding-3-small`; 4 test queries, `top_k=50`):
+Measured test results from an actual run using Gemini embeddings (`gemini-embedding-001`, 1536 dimensions), after freshly ingesting all 100 sample incidents into a disposable PostgreSQL database (12 test queries, `top_k=50`):
 
 | Mode | MRR | hit@3 | recall@10 | nDCG@10 | Mean first relevant rank |
 |---|---:|---:|---:|---:|---:|
-| `vector` | 0.084 | 0.000 | 0.250 | 0.110 | 18.00 |
-| `sparse` | 1.000 | 1.000 | 1.000 | 1.000 | 1.00 |
-| `hybrid` | 1.000 | 1.000 | 0.917 | 0.940 | 1.00 |
-| `hybrid+rerank` | 1.000 | 1.000 | 0.944 | 0.961 | 1.00 |
+| `vector` | 1.000 | 1.000 | 1.000 | 1.000 | 1.00 |
+| `sparse` | 0.083 | 0.083 | 0.083 | 0.083 | 46.83 |
+| `hybrid` | 1.000 | 1.000 | 1.000 | 1.000 | 1.00 |
+| `hybrid+rerank` | 1.000 | 1.000 | 0.963 | 0.968 | 1.00 |
 
-Tuning selected `V=0.35, T=0.15, C=0.40, S=0.10`; weights were selected using only the tuning split. On this small synthetic test set, hybrid+rerank improved the mean relevant-document position by `1.15` places versus hybrid. These results do not establish that the weights or modes generalize.
+Tuning selected `V=0.70, T=0.15, C=0.10, S=0.05`, using only tuning queries. Hybrid and vector tie on these metrics; reranking retains MRR and hit@3 but lowers recall@10 and nDCG@10 versus hybrid (mean relevant-document rank shift `-0.31`, where negative is worse). The sparse baseline is poor on this split. Because the corpus and queries are synthetic and small, these measurements do not establish that any mode generalizes or is generally superior.
 
-The dataset is synthetic and limited in size. Offline embeddings are deterministic hash-based pseudo-vectors, not semantic embeddings. The 36 additional candidate queries and provisional relevance groups in [evaluation/proposed_queries.json](./evaluation/proposed_queries.json) were drafted from the sample incident text without retriever output; they are pending user review and are not included in these metrics.
+The dataset is synthetic and limited in size. Offline embeddings are deterministic hash-based pseudo-vectors, not semantic embeddings; offline vector results should not be interpreted as semantic-search quality.
 
 ---
 
