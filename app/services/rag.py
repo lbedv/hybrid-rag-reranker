@@ -6,6 +6,12 @@ from app.core.config import settings
 from app.schemas.rag import RagResponse, RagSource
 from app.schemas.search import SearchResponse
 
+INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
+INSUFFICIENT_EVIDENCE_MESSAGE = (
+    "I couldn't find enough information in the retrieved incidents to answer "
+    "this question."
+)
+
 
 class CompletionService:
     def __init__(self, api_key: str | None = None, model: str | None = None):
@@ -53,7 +59,8 @@ class CompletionService:
         prompt = (
             "Answer the user's question using only the retrieved incident context below.\n"
             "Cite every factual claim with the matching source number in brackets, for example [1].\n"
-            "If the context does not contain enough evidence, say that it is insufficient.\n"
+            f"If the context does not contain enough evidence, reply exactly "
+            f"{INSUFFICIENT_EVIDENCE} with no citation or other text.\n"
             "Do not invent incidents, dates, categories, regions, or outcomes.\n\n"
             f"Retrieved context:\n{context}\n\n"
             f"Question: {query}"
@@ -75,6 +82,9 @@ class CompletionService:
         if not answer or not answer.strip():
             raise RuntimeError("LLM returned an empty response")
         answer = answer.strip()
+
+        if answer == INSUFFICIENT_EVIDENCE:
+            return answer
 
         citation_numbers = {
             int(number)
@@ -102,6 +112,9 @@ def generate_rag_response(
     service: CompletionService = completion_service,
 ) -> RagResponse:
     answer = service.complete(query, search_response)
+    if answer == INSUFFICIENT_EVIDENCE:
+        answer = INSUFFICIENT_EVIDENCE_MESSAGE
+
     sources = [
         RagSource(
             citation=index,

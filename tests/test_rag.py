@@ -7,7 +7,12 @@ import pytest
 
 from app.core.config import settings
 from app.schemas.search import SearchResultItem, SearchResponse
-from app.services.rag import CompletionService, generate_rag_response
+from app.services.rag import (
+    INSUFFICIENT_EVIDENCE,
+    INSUFFICIENT_EVIDENCE_MESSAGE,
+    CompletionService,
+    generate_rag_response,
+)
 
 
 def make_search_response() -> SearchResponse:
@@ -158,6 +163,42 @@ def test_completion_service_rejects_answer_without_citations():
         service.complete("Why was the shipment held?", make_search_response())
 
 
+def test_completion_service_accepts_exact_insufficient_evidence_response():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content=f" {INSUFFICIENT_EVIDENCE}\n")
+            )
+        ]
+    )
+
+    service = CompletionService(api_key="test-key")
+    service._client = mock_client
+
+    answer = service.complete("What caused the delay?", make_search_response())
+
+    assert answer == INSUFFICIENT_EVIDENCE
+    prompt = mock_client.chat.completions.create.call_args.kwargs["messages"][1][
+        "content"
+    ]
+    assert f"reply exactly {INSUFFICIENT_EVIDENCE}" in prompt
+
+
+def test_generate_rag_response_returns_readable_insufficient_evidence_message():
+    service = MagicMock()
+    service.complete.return_value = INSUFFICIENT_EVIDENCE
+    result = generate_rag_response(
+        query="What caused the delay?",
+        mode="hybrid+rerank",
+        search_response=make_search_response(),
+        service=service,
+    )
+
+    assert result.answer == INSUFFICIENT_EVIDENCE_MESSAGE
+    assert "[" not in result.answer
+
+
 def test_rag_chat_endpoint_with_mocked_retrieval_and_completion():
     from fastapi.testclient import TestClient
     from app.main import app
@@ -185,6 +226,30 @@ def test_rag_chat_endpoint_with_mocked_retrieval_and_completion():
     data = response.json()
     assert "[1]" in data["answer"]
     assert data["sources"][0]["citation"] == 1
+
+
+def test_rag_chat_endpoint_returns_200_for_insufficient_evidence():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.api import routes
+
+    with patch.object(routes, "retrieve", return_value=make_search_response()), patch(
+        "app.services.rag.completion_service.complete",
+        return_value=INSUFFICIENT_EVIDENCE,
+    ):
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/rag/chat",
+                json={
+                    "query": "What caused the delay?",
+                    "top_k": 5,
+                    "mode": "hybrid+rerank",
+                },
+            )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == INSUFFICIENT_EVIDENCE_MESSAGE
+    assert "[" not in response.json()["answer"]
 
 
 def test_rag_chat_endpoint_does_not_expose_upstream_error():
