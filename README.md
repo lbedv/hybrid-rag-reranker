@@ -5,7 +5,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg)
 ![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-336791.svg)
 
-Production-grade **Hybrid Retrieval & RAG service** combining dense vector search (`pgvector`) and sparse keyword search (PostgreSQL FTS) fused via Reciprocal Rank Fusion (RRF), followed by a deterministic metadata reranker.
+**Hybrid Retrieval & RAG service** combining dense vector search (`pgvector`) and sparse keyword search (PostgreSQL FTS) fused via Reciprocal Rank Fusion (RRF), followed by a deterministic metadata reranker.
 
 ---
 
@@ -28,8 +28,9 @@ Query
      Top-K Ranked Results → RAG Generation with Source Citations [1]
 ```
 
-### Three Search Modes
+### Four Search Modes
 - `vector`: Dense `pgvector` cosine similarity search only.
+- `sparse`: PostgreSQL full-text search only; does not call the embedding service.
 - `hybrid`: Dense + Sparse retrieval fused with RRF.
 - `hybrid+rerank`: Full two-stage pipeline incorporating metadata business signals (recency, category match, severity).
 
@@ -78,6 +79,15 @@ These are results on the small synthetic dataset, not a measure of production re
 docker compose up -d db
 ```
 
+There are no database migrations. After a schema change, stop the API and recreate the local database (this deletes its data; back it up first):
+```bash
+docker compose exec db psql -U postgres -d postgres \
+  -c "DROP DATABASE hybrid_rag WITH (FORCE);"
+docker compose exec db psql -U postgres -d postgres \
+  -c "CREATE DATABASE hybrid_rag;"
+```
+On API startup, the application recreates the extension and tables. Replace `hybrid_rag` if `DATABASE_URL` points to a differently named database.
+
 ### 3. Create Virtual Environment, Install Dependencies & Run
 ```bash
 python3 -m venv .venv
@@ -104,9 +114,9 @@ Ingest the included sample dataset of 100 supply chain incidents:
 curl -X POST http://localhost:8000/api/v1/documents/ingest \
   -H "Content-Type: application/json" \
   -d @data/sample_incidents.json
-# {"total":100,"inserted":100,"skipped":0}
+# {"total":100,"inserted":100,"updated":0,"skipped":0}
 ```
-*Re-running the command skips existing records (`"inserted": 0, "skipped": 100`) atomically via PostgreSQL `ON CONFLICT (id) DO NOTHING`.*
+The response reports `inserted`, `updated`, and `skipped` counts. Rows are updated on conflict only when their embedding provenance changes: `offline`, the configured embedding model name, or `external` for supplied vectors. Re-ingesting rows with matching provenance skips them.
 
 ### Grounded RAG Chat
 Retrieve incidents and generate an answer with numbered source citations:
@@ -129,19 +139,20 @@ Run the held-out test split:
 python evaluation/simple_eval.py --split test
 ```
 
-The script selects reranker weights using only the 9-query tuning split (grid search over 8 weight combinations), then evaluates `vector`, `hybrid`, and `hybrid+rerank` on the separate 4-query test split. Use `--split tuning` to inspect tuning performance or `--split all` to run the full query set. The reference timestamp is fixed in `evaluation/queries.json`; the labeled relevant IDs are stored there as well.
+The script selects reranker weights using only the 9-query tuning split (grid search over 8 weight combinations), then evaluates all four modes on the separate 4-query test split. It reports MRR, hit@3, recall@10, nDCG@10, and mean first relevant rank. Use `--split tuning` to inspect tuning performance or `--split all` to run the full query set. The reference timestamp and labeled relevant IDs are in `evaluation/queries.json`.
 
-Measured test results in offline fallback mode (configured model name: `text-embedding-3-small`; 4 queries, `top_k=50`):
+Measured test results from an actual run on a disposable PostgreSQL database seeded with all 100 sample incidents, using deterministic offline fallback embeddings (configured model name: `text-embedding-3-small`; 4 test queries, `top_k=50`):
 
-| Mode | MRR | hit@3 | Mean first relevant rank |
-|---|---:|---:|---:|
-| `vector` | 0.084 | 0.000 | 18.00 |
-| `hybrid` | 1.000 | 1.000 | 1.00 |
-| `hybrid+rerank` | 1.000 | 1.000 | 1.00 |
+| Mode | MRR | hit@3 | recall@10 | nDCG@10 | Mean first relevant rank |
+|---|---:|---:|---:|---:|---:|
+| `vector` | 0.084 | 0.000 | 0.250 | 0.110 | 18.00 |
+| `sparse` | 1.000 | 1.000 | 1.000 | 1.000 | 1.00 |
+| `hybrid` | 1.000 | 1.000 | 0.917 | 0.940 | 1.00 |
+| `hybrid+rerank` | 1.000 | 1.000 | 0.944 | 0.961 | 1.00 |
 
-Grid search selected `V=0.50, T=0.25, C=0.15, S=0.10`. Hybrid and hybrid+rerank tie on test MRR and hit@3; the reranker does not improve these held-out metrics, and its mean relevant-document rank shift is `-0.23` positions. The vector baseline misses the top 3 on all four test queries (mean first relevant rank 18). This is an observed limitation, not evidence that these weights or modes generalize.
+Tuning selected `V=0.35, T=0.15, C=0.40, S=0.10`; weights were selected using only the tuning split. On this small synthetic test set, hybrid+rerank improved the mean relevant-document position by `1.15` places versus hybrid. These results do not establish that the weights or modes generalize.
 
-The dataset is synthetic and limited in size. Queries were written by the author. Results demonstrate the retrieval and reranking mechanisms, not production performance on real user data. Offline embeddings are deterministic hash-based pseudo-vectors and are not semantic embeddings; use a configured OpenAI embedding key and re-ingest the dataset to measure the live embedding model.
+The dataset is synthetic and limited in size. Offline embeddings are deterministic hash-based pseudo-vectors, not semantic embeddings. The 36 additional candidate queries and provisional relevance groups in [evaluation/proposed_queries.json](./evaluation/proposed_queries.json) were drafted from the sample incident text without retriever output; they are pending user review and are not included in these metrics.
 
 ---
 
