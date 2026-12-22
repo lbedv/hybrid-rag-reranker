@@ -1,4 +1,5 @@
 import math
+import logging
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -32,6 +33,14 @@ def test_embedding_placeholder_api_key_is_offline():
     svc = EmbeddingService(api_key="your_openai_api_key_here")
     assert not svc.is_live
     assert svc.api_key is None
+
+
+def test_embedding_service_logs_when_offline(caplog):
+    with caplog.at_level(logging.WARNING, logger="app.services.embedding"):
+        EmbeddingService(api_key="", model="offline-test-model")
+
+    assert "using deterministic offline embeddings" in caplog.text
+    assert "offline-test-model" in caplog.text
 
 
 def test_embedding_client_uses_configured_base_url(monkeypatch):

@@ -30,6 +30,7 @@ class Incident(Base):
     )
     occurred_at = Column(DateTime(timezone=True), nullable=False)
     embedding = Column(Vector(settings.EMBEDDING_DIM), nullable=False)
+    embedding_model = Column(String(128), nullable=False)
 
     # Generated stored tsvector column for fast full-text search
     search_vector = Column(

@@ -1,9 +1,12 @@
 import hashlib
+import logging
 import math
 from typing import Sequence
 from openai import OpenAI
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class EmbeddingService:
@@ -22,6 +25,11 @@ class EmbeddingService:
             self._client = OpenAI(
                 api_key=self.api_key,
                 base_url=base_url,
+            )
+        else:
+            logger.warning(
+                "Live embeddings are disabled; using deterministic offline embeddings for model %s.",
+                self.model,
             )
 
     @property

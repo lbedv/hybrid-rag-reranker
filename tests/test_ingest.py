@@ -9,6 +9,7 @@ from sqlalchemy import delete, func, select
 
 from app.db.models import Incident
 from app.db.session import SessionLocal
+from app.core.config import settings
 from app.main import app
 
 
@@ -62,6 +63,7 @@ def test_ingest_small_batch_and_idempotency(client, tracked_ids):
     data1 = res1.json()
     assert data1["total"] == 2
     assert data1["inserted"] == 2
+    assert data1["updated"] == 0
     assert data1["skipped"] == 0
 
     # Second ingest (idempotency): 0 inserted, 2 skipped
@@ -70,6 +72,7 @@ def test_ingest_small_batch_and_idempotency(client, tracked_ids):
     data2 = res2.json()
     assert data2["total"] == 2
     assert data2["inserted"] == 0
+    assert data2["updated"] == 0
     assert data2["skipped"] == 2
 
     # Verify search_vector is automatically computed by Postgres
@@ -77,6 +80,7 @@ def test_ingest_small_batch_and_idempotency(client, tracked_ids):
         item = db.execute(select(Incident).where(Incident.id == UUID(id_1))).scalar_one()
         assert item.search_vector is not None
         assert len(item.embedding) == 1536
+        assert item.embedding_model == "offline"
 
 
 def test_ingest_intra_batch_duplicates(client, tracked_ids):
@@ -110,6 +114,7 @@ def test_ingest_intra_batch_duplicates(client, tracked_ids):
     data = res.json()
     assert data["total"] == 2
     assert data["inserted"] == 1
+    assert data["updated"] == 0
     assert data["skipped"] == 1
 
 
@@ -154,12 +159,14 @@ def test_ingest_sample_dataset(client):
     data = res.json()
     assert data["total"] == len(incidents)
     assert data["inserted"] + data["skipped"] == len(incidents)
+    assert data["updated"] == 0
 
     # Re-ingest should skip all
     res_repeat = client.post("/api/v1/documents/ingest", json=incidents)
     assert res_repeat.status_code == 201
     data_repeat = res_repeat.json()
     assert data_repeat["inserted"] == 0
+    assert data_repeat["updated"] == 0
     assert data_repeat["skipped"] == len(incidents)
 
     # Verify only the sample IDs in DB without global table dependency
@@ -197,6 +204,178 @@ def test_ingest_omitted_or_null_embedding_auto_computes(client, tracked_ids):
     with SessionLocal() as db:
         item = db.execute(select(Incident).where(Incident.id == UUID(test_id))).scalar_one()
         assert len(item.embedding) == 1536
+        assert item.embedding_model == "offline"
+
+
+def test_ingest_updates_conflict_only_when_embedding_provenance_changes(
+    client, tracked_ids
+):
+    incident_id = str(uuid.uuid4())
+    tracked_ids.append(incident_id)
+    payload = {
+        "id": incident_id,
+        "title": "Original offline incident",
+        "content": "Original content",
+        "category": "customs",
+        "severity_level": 3,
+        "occurred_at": "2026-11-20T12:00:00Z",
+    }
+
+    first = client.post("/api/v1/documents/ingest", json=[payload])
+    assert first.status_code == 201
+    assert first.json() == {
+        "total": 1,
+        "inserted": 1,
+        "updated": 0,
+        "skipped": 0,
+    }
+
+    same_provenance = {**payload, "title": "Changed title, same model"}
+    unchanged = client.post("/api/v1/documents/ingest", json=[same_provenance])
+    assert unchanged.status_code == 201
+    assert unchanged.json() == {
+        "total": 1,
+        "inserted": 0,
+        "updated": 0,
+        "skipped": 1,
+    }
+    with SessionLocal() as db:
+        item = db.execute(
+            select(Incident).where(Incident.id == UUID(incident_id))
+        ).scalar_one()
+        assert item.title == "Original offline incident"
+        assert item.embedding_model == "offline"
+
+    external = {
+        **payload,
+        "title": "Updated external incident",
+        "embedding": [0.0] * settings.EMBEDDING_DIM,
+    }
+    updated = client.post("/api/v1/documents/ingest", json=[external])
+    assert updated.status_code == 201
+    assert updated.json() == {
+        "total": 1,
+        "inserted": 0,
+        "updated": 1,
+        "skipped": 0,
+    }
+    with SessionLocal() as db:
+        item = db.execute(
+            select(Incident).where(Incident.id == UUID(incident_id))
+        ).scalar_one()
+        assert item.title == "Updated external incident"
+        assert item.embedding_model == "external"
+
+
+def test_ingest_stores_live_embedding_model_name(client, tracked_ids):
+    incident_id = str(uuid.uuid4())
+    tracked_ids.append(incident_id)
+    payload = [
+        {
+            "id": incident_id,
+            "title": "Live embedding provenance",
+            "content": "Generated with a configured embedding model.",
+            "category": "network",
+            "severity_level": 2,
+            "occurred_at": "2026-11-20T12:00:00Z",
+        }
+    ]
+
+    with (
+        patch("app.api.routes.embedding_service._client", object()),
+        patch(
+            "app.api.routes.embedding_service.get_embeddings",
+            return_value=[[0.0] * settings.EMBEDDING_DIM],
+        ),
+    ):
+        response = client.post("/api/v1/documents/ingest", json=payload)
+
+    assert response.status_code == 201
+    with SessionLocal() as db:
+        item = db.execute(
+            select(Incident).where(Incident.id == UUID(incident_id))
+        ).scalar_one()
+        assert item.embedding_model == settings.EMBEDDING_MODEL
+
+
+def test_ingest_embeds_only_new_or_stale_provenance(client, tracked_ids):
+    current_id = str(uuid.uuid4())
+    stale_id = str(uuid.uuid4())
+    tracked_ids.extend([current_id, stale_id])
+    current_payload = {
+        "id": current_id,
+        "title": "Already current",
+        "content": "Stored with the configured model.",
+        "category": "network",
+        "severity_level": 2,
+        "occurred_at": "2026-11-20T12:00:00Z",
+    }
+    stale_payload = {
+        "id": stale_id,
+        "title": "Old offline record",
+        "content": "Needs a live embedding.",
+        "category": "network",
+        "severity_level": 2,
+        "occurred_at": "2026-11-20T12:00:00Z",
+    }
+
+    with (
+        patch("app.api.routes.embedding_service._client", object()),
+        patch(
+            "app.api.routes.embedding_service.get_embeddings",
+            return_value=[[0.0] * settings.EMBEDDING_DIM],
+        ),
+    ):
+        current_response = client.post(
+            "/api/v1/documents/ingest", json=[current_payload]
+        )
+    assert current_response.status_code == 201
+
+    stale_response = client.post(
+        "/api/v1/documents/ingest", json=[stale_payload]
+    )
+    assert stale_response.status_code == 201
+
+    refreshed_stale = {
+        **stale_payload,
+        "title": "Refreshed stale record",
+    }
+    refreshed_current = {
+        **current_payload,
+        "title": "Changed text, already current",
+    }
+    with (
+        patch("app.api.routes.embedding_service._client", object()),
+        patch(
+            "app.api.routes.embedding_service.get_embeddings",
+            return_value=[[0.5] * settings.EMBEDDING_DIM],
+        ) as get_embeddings,
+    ):
+        response = client.post(
+            "/api/v1/documents/ingest",
+            json=[refreshed_current, refreshed_stale],
+        )
+
+    assert response.status_code == 201
+    assert response.json() == {
+        "total": 2,
+        "inserted": 0,
+        "updated": 1,
+        "skipped": 1,
+    }
+    get_embeddings.assert_called_once_with(
+        [f"{refreshed_stale['title']}\n{refreshed_stale['content']}"]
+    )
+    with SessionLocal() as db:
+        current_item = db.execute(
+            select(Incident).where(Incident.id == UUID(current_id))
+        ).scalar_one()
+        stale_item = db.execute(
+            select(Incident).where(Incident.id == UUID(stale_id))
+        ).scalar_one()
+        assert current_item.title == "Already current"
+        assert stale_item.title == "Refreshed stale record"
+        assert stale_item.embedding_model == settings.EMBEDDING_MODEL
 
 
 def test_ingest_invalid_embedding_dimensions(client):

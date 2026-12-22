@@ -47,4 +47,5 @@ class IncidentRead(IncidentBase):
 class IngestResponse(BaseModel):
     total: int
     inserted: int
+    updated: int
     skipped: int

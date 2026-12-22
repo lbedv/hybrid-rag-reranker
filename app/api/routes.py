@@ -1,8 +1,9 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.sql import literal_column
 from sqlalchemy.orm import Session
 from uuid import UUID
 
@@ -63,10 +64,10 @@ def ingest_documents(
     """
     Idempotent document ingestion endpoint.
     Inserts incident documents with pgvector embeddings and FTS tsvector.
-    Handles intra-batch duplicates and skips existing IDs (ON CONFLICT DO NOTHING).
+    Handles intra-batch duplicates and updates conflicts only when embedding provenance changes.
     """
     if not documents:
-        return IngestResponse(total=0, inserted=0, skipped=0)
+        return IngestResponse(total=0, inserted=0, updated=0, skipped=0)
 
     # 1. Deduplicate within incoming batch to prevent PostgreSQL CardinalityViolation
     unique_documents: list[IncidentCreate] = []
@@ -77,11 +78,55 @@ def ingest_documents(
         seen_ids.add(doc.id)
         unique_documents.append(doc)
 
-    # 2. Compute missing embeddings in batch with external service error handling
-    missing_indices = [i for i, d in enumerate(unique_documents) if d.embedding is None]
+    live_embeddings = embedding_service.is_live
+    generated_embedding_model = (
+        embedding_service.model if live_embeddings else "offline"
+    )
+    document_models = {
+        doc.id: (
+            "external"
+            if doc.embedding is not None
+            else generated_embedding_model
+        )
+        for doc in unique_documents
+    }
+
+    # 2. Skip rows already stored with the same embedding provenance.
+    try:
+        existing_models = dict(
+            db.execute(
+                select(Incident.id, Incident.embedding_model).where(
+                    Incident.id.in_([doc.id for doc in unique_documents])
+                )
+            ).all()
+        )
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Database lookup failed",
+        ) from exc
+
+    candidate_documents = [
+        doc
+        for doc in unique_documents
+        if existing_models.get(doc.id) != document_models[doc.id]
+    ]
+    if not candidate_documents:
+        return IngestResponse(
+            total=len(documents),
+            inserted=0,
+            updated=0,
+            skipped=len(documents),
+        )
+
+    # 3. Compute only embeddings needed for new or stale records.
+    missing_indices = [
+        i for i, doc in enumerate(candidate_documents) if doc.embedding is None
+    ]
     if missing_indices:
         texts_to_embed = [
-            f"{unique_documents[i].title}\n{unique_documents[i].content}"
+            f"{candidate_documents[i].title}\n{candidate_documents[i].content}"
             for i in missing_indices
         ]
         try:
@@ -93,9 +138,9 @@ def ingest_documents(
             ) from exc
 
         for idx, emb in zip(missing_indices, computed_embeddings):
-            unique_documents[idx].embedding = emb
+            candidate_documents[idx].embedding = emb
 
-    # 3. Prepare records for bulk insert
+    # 4. Prepare records for bulk insert
     records = [
         {
             "id": doc.id,
@@ -106,20 +151,31 @@ def ingest_documents(
             "severity_level": doc.severity_level,
             "occurred_at": doc.occurred_at,
             "embedding": doc.embedding,
+            "embedding_model": document_models[doc.id],
         }
-        for doc in unique_documents
+        for doc in candidate_documents
     ]
 
-    # 4. PostgreSQL Idempotent Bulk Insert (ON CONFLICT (id) DO NOTHING RETURNING id)
-    insert_stmt = (
-        pg_insert(Incident)
-        .values(records)
-        .on_conflict_do_nothing(index_elements=["id"])
-        .returning(Incident.id)
-    )
+    # 5. Insert new rows or update rows when their embedding provenance changes.
+    insert_stmt = pg_insert(Incident).values(records)
+    excluded = insert_stmt.excluded
+    insert_stmt = insert_stmt.on_conflict_do_update(
+        index_elements=["id"],
+        set_={
+            "title": excluded.title,
+            "content": excluded.content,
+            "category": excluded.category,
+            "region": excluded.region,
+            "severity_level": excluded.severity_level,
+            "occurred_at": excluded.occurred_at,
+            "embedding": excluded.embedding,
+            "embedding_model": excluded.embedding_model,
+        },
+        where=Incident.embedding_model != excluded.embedding_model,
+    ).returning(Incident.id, literal_column("xmax = 0").label("inserted"))
     try:
         result = db.execute(insert_stmt)
-        inserted_ids = result.scalars().all()
+        outcomes = result.all()
         db.commit()
     except Exception as exc:
         db.rollback()
@@ -128,12 +184,14 @@ def ingest_documents(
             detail="Database insertion failed",
         ) from exc
 
-    inserted_count = len(inserted_ids)
-    skipped_count = len(documents) - inserted_count
+    inserted_count = sum(outcome.inserted for outcome in outcomes)
+    updated_count = len(outcomes) - inserted_count
+    skipped_count = len(documents) - inserted_count - updated_count
 
     return IngestResponse(
         total=len(documents),
         inserted=inserted_count,
+        updated=updated_count,
         skipped=skipped_count,
     )
 
@@ -158,6 +216,7 @@ def search_documents(
     except HTTPException:
         raise
     except Exception as exc:
+        logger.exception("Search request failed")
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Retrieval failed",
