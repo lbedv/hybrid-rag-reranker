@@ -3,7 +3,7 @@ from typing import Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
-SearchMode = Literal["vector", "hybrid", "hybrid+rerank"]
+SearchMode = Literal["vector", "sparse", "hybrid", "hybrid+rerank"]
 
 
 class RerankerWeightsSchema(BaseModel):
@@ -18,7 +18,7 @@ class SearchRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=50, description="Number of results to return")
     mode: SearchMode = Field(
         default="hybrid+rerank",
-        description="Search pipeline mode: 'vector', 'hybrid', or 'hybrid+rerank'",
+        description="Search pipeline mode: 'vector', 'sparse', 'hybrid', or 'hybrid+rerank'",
     )
     category: str | None = Field(default=None, description="Optional target category to boost")
     region: str | None = Field(

@@ -126,20 +126,39 @@ def retrieve(
     """
     Multi-mode retrieval pipeline:
     - 'vector': pgvector dense search only
+    - 'sparse': PostgreSQL full-text search only
     - 'hybrid': dense + sparse fused via RRF
     - 'hybrid+rerank': hybrid fused via RRF + Metadata Reranker
     """
     # 1. Compute query vector
-    query_vec = (
-        query_embedding
-        if query_embedding is not None
-        else embedding_service.get_embedding(request.query)
-    )
+    query_vec = None
+    if request.mode != "sparse":
+        query_vec = (
+            query_embedding
+            if query_embedding is not None
+            else embedding_service.get_embedding(request.query)
+        )
 
     # 2. Execute retrieval based on selected mode
     pool_limit = max(30, request.top_k)
 
-    if request.mode == "vector":
+    if request.mode == "sparse":
+        sparse_candidates = sparse_retrieval(
+            db,
+            request.query,
+            limit=pool_limit,
+            region=request.region,
+        )
+        total_candidates = len(sparse_candidates)
+        for doc in sparse_candidates:
+            doc["rank_before"] = doc["sparse_rank"]
+            doc["rank_after"] = doc["sparse_rank"]
+            doc["rank_delta"] = 0
+            doc["final_score"] = doc["sparse_score"]
+        final_list = sparse_candidates[: request.top_k]
+
+    elif request.mode == "vector":
+        assert query_vec is not None
         dense_candidates = dense_retrieval(
             db,
             query_vec,
@@ -156,6 +175,7 @@ def retrieve(
         final_list = dense_candidates[: request.top_k]
 
     elif request.mode == "hybrid":
+        assert query_vec is not None
         dense_candidates = dense_retrieval(
             db,
             query_vec,
@@ -181,6 +201,7 @@ def retrieve(
         final_list = fused[: request.top_k]
 
     else:  # hybrid+rerank
+        assert query_vec is not None
         dense_candidates = dense_retrieval(
             db,
             query_vec,

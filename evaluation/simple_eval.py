@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -33,13 +34,15 @@ WEIGHT_GRID = (
     RerankerWeights(weight_v=0.20, weight_t=0.60, weight_c=0.10, weight_s=0.10),
     RerankerWeights(weight_v=0.60, weight_t=0.25, weight_c=0.15, weight_s=0.00),
 )
-MODES = ("vector", "hybrid", "hybrid+rerank")
+MODES = ("vector", "sparse", "hybrid", "hybrid+rerank")
 
 
 @dataclass(frozen=True)
 class QueryMetrics:
     reciprocal_rank: float
     hit_at_3: int
+    recall_at_10: float
+    ndcg_at_10: float
     first_relevant_rank: int | None
     relevant_rank_shifts: tuple[int, ...]
 
@@ -164,7 +167,10 @@ def run_query(
     weights: RerankerWeights | None = None,
 ) -> SearchResponse:
     request = request_for(query, dataset, mode, weights)
-    return retrieve(db, request, query_embedding=embeddings.get(query["query"]))
+    query_embedding = (
+        None if mode == "sparse" else embeddings.get(query["query"])
+    )
+    return retrieve(db, request, query_embedding=query_embedding)
 
 
 def evaluate_response(
@@ -179,6 +185,20 @@ def evaluate_response(
         if incident_id in relevant_ids
     ]
     first_rank = min(relevant_ranks, default=None)
+    relevant_at_10 = sum(
+        incident_id in relevant_ids for incident_id in ranked_ids[:10]
+    )
+    recall_at_10 = relevant_at_10 / len(relevant_ids) if relevant_ids else 0.0
+    dcg_at_10 = sum(
+        1.0 / math.log2(rank + 1)
+        for rank, incident_id in enumerate(ranked_ids[:10], start=1)
+        if incident_id in relevant_ids
+    )
+    ideal_relevant_count = min(len(relevant_ids), 10)
+    ideal_dcg_at_10 = sum(
+        1.0 / math.log2(rank + 1)
+        for rank in range(1, ideal_relevant_count + 1)
+    )
     shifts: list[int] = []
     if baseline is not None:
         baseline_ranks = {
@@ -198,6 +218,10 @@ def evaluate_response(
     return QueryMetrics(
         reciprocal_rank=1.0 / first_rank if first_rank is not None else 0.0,
         hit_at_3=int(any(rank <= 3 for rank in relevant_ranks)),
+        recall_at_10=recall_at_10,
+        ndcg_at_10=(
+            dcg_at_10 / ideal_dcg_at_10 if ideal_dcg_at_10 else 0.0
+        ),
         first_relevant_rank=first_rank,
         relevant_rank_shifts=tuple(shifts),
     )
@@ -208,6 +232,8 @@ def summarize(metrics: Sequence[QueryMetrics], top_k: int) -> dict[str, float]:
     return {
         "mrr": sum(item.reciprocal_rank for item in metrics) / count,
         "hit_at_3": sum(item.hit_at_3 for item in metrics) / count,
+        "recall_at_10": sum(item.recall_at_10 for item in metrics) / count,
+        "ndcg_at_10": sum(item.ndcg_at_10 for item in metrics) / count,
         "mean_first_relevant_rank": sum(
             item.first_relevant_rank or top_k + 1 for item in metrics
         )
@@ -246,6 +272,9 @@ def evaluate_queries(
         metrics_by_mode["vector"].append(
             evaluate_response(responses["vector"], relevant_ids)
         )
+        metrics_by_mode["sparse"].append(
+            evaluate_response(responses["sparse"], relevant_ids)
+        )
         metrics_by_mode["hybrid"].append(hybrid_metrics)
         metrics_by_mode["hybrid+rerank"].append(
             evaluate_response(
@@ -273,7 +302,9 @@ def tune_weights(
         enumerate(scored),
         key=lambda indexed: (
             indexed[1][1]["mrr"],
+            indexed[1][1]["ndcg_at_10"],
             indexed[1][1]["hit_at_3"],
+            indexed[1][1]["recall_at_10"],
             -indexed[1][1]["mean_first_relevant_rank"],
             -indexed[0],
         ),
@@ -299,19 +330,25 @@ def print_report(
         f"C={selected_weights.weight_c:.2f} "
         f"S={selected_weights.weight_s:.2f}"
     )
-    print("\nTuning grid (reranker MRR, then hit@3, then first relevant rank):")
-    print("| V | T | C | S | MRR | hit@3 | mean first rank |")
-    print("|---:|---:|---:|---:|---:|---:|---:|")
+    print(
+        "\nTuning grid (reranker MRR, nDCG@10, hit@3, recall@10, then first rank):"
+    )
+    print("| V | T | C | S | MRR | hit@3 | recall@10 | nDCG@10 | mean first rank |")
+    print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for weights, metrics in grid_scores:
         print(
             f"| {weights.weight_v:.2f} | {weights.weight_t:.2f} | "
             f"{weights.weight_c:.2f} | {weights.weight_s:.2f} | "
             f"{metrics['mrr']:.3f} | {metrics['hit_at_3']:.3f} | "
+            f"{metrics['recall_at_10']:.3f} | {metrics['ndcg_at_10']:.3f} | "
             f"{metrics['mean_first_relevant_rank']:.2f} |"
         )
     print("\nRetrieval results:")
-    print("| Mode | MRR | hit@3 | mean first relevant rank | mean relevant rank shift* |")
-    print("|---|---:|---:|---:|---:|")
+    print(
+        "| Mode | MRR | hit@3 | recall@10 | nDCG@10 | "
+        "mean first relevant rank | mean relevant rank shift* |"
+    )
+    print("|---|---:|---:|---:|---:|---:|---:|")
     for mode in MODES:
         summary = summarize(metrics_by_mode[mode], top_k)
         shift = (
@@ -321,6 +358,7 @@ def print_report(
         )
         print(
             f"| {mode} | {summary['mrr']:.3f} | {summary['hit_at_3']:.3f} | "
+            f"{summary['recall_at_10']:.3f} | {summary['ndcg_at_10']:.3f} | "
             f"{summary['mean_first_relevant_rank']:.2f} | {shift} |"
         )
     if split == "test":

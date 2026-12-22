@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
@@ -65,6 +65,32 @@ def test_search_hybrid_sparse_keyword_match(client):
     assert "ERR-PORT-ROTTERDAM-882" in top_doc["title"] or "ERR-PORT-ROTTERDAM-882" in top_doc["content"]
     assert top_doc["sparse_rank"] == 1
     assert top_doc["rrf_score"] is not None
+
+
+def test_search_sparse_mode_uses_full_text_without_embedding(client):
+    with patch(
+        "app.services.retriever.embedding_service.get_embedding",
+        side_effect=AssertionError("sparse mode must not request an embedding"),
+    ) as get_embedding:
+        response = client.post(
+            "/api/v1/search",
+            json={
+                "query": "ERR-PORT-ROTTERDAM-882",
+                "top_k": 5,
+                "mode": "sparse",
+            },
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["mode"] == "sparse"
+    assert data["results"]
+    first = data["results"][0]
+    assert "ERR-PORT-ROTTERDAM-882" in first["title"] or "ERR-PORT-ROTTERDAM-882" in first["content"]
+    assert first["dense_rank"] is None
+    assert first["sparse_rank"] == 1
+    assert first["final_score"] is not None
+    get_embedding.assert_not_called()
 
 
 def test_search_hybrid_rerank_breakdown_and_factors(client):
@@ -168,6 +194,22 @@ def test_search_validation_errors(client):
     # Invalid mode
     r4 = client.post("/api/v1/search", json={"query": "test", "mode": "invalid_mode"})
     assert r4.status_code == 422
+
+
+def test_search_endpoint_logs_retrieval_failure(client, caplog):
+    with patch(
+        "app.api.routes.retrieve",
+        side_effect=RuntimeError("private backend details"),
+    ):
+        response = client.post(
+            "/api/v1/search",
+            json={"query": "test", "mode": "hybrid"},
+        )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Retrieval failed"
+    assert "private backend details" not in response.text
+    assert "Search request failed" in caplog.text
 
 
 def test_search_hybrid_pool_limit_respects_top_k(client):

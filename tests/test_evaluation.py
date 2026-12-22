@@ -1,10 +1,18 @@
 from datetime import datetime, timezone
+import json
+import math
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 from uuid import UUID
+
+import pytest
 
 from app.schemas.search import SearchResponse, SearchResultItem
 from evaluation.simple_eval import (
+    MODES,
     QueryMetrics,
     evaluate_response,
+    evaluate_queries,
     load_queries,
     summarize,
 )
@@ -34,6 +42,35 @@ def test_evaluation_queries_have_fixed_tuning_and_test_splits():
     assert len(dataset["queries"]) == 13
     assert sum(query["split"] == "tuning" for query in dataset["queries"]) == 9
     assert sum(query["split"] == "test" for query in dataset["queries"]) == 4
+
+
+def test_proposed_queries_include_manual_labels_for_user_review():
+    path = Path("evaluation/proposed_queries.json")
+    proposals = json.loads(path.read_text(encoding="utf-8"))
+    sample = json.loads(
+        Path("data/sample_incidents.json").read_text(encoding="utf-8")
+    )
+    sample_ids = {incident["id"] for incident in sample}
+
+    assert proposals["label_status"] == "proposed_for_user_review"
+    assert "no retriever output was used" in proposals["label_note"]
+    assert len(proposals["queries"]) >= 30
+    assert len({query["id"] for query in proposals["queries"]}) == len(
+        proposals["queries"]
+    )
+    assert {query["type"] for query in proposals["queries"]} == {
+        "paraphrase",
+        "natural_question",
+    }
+    assert all(
+        query["relevance_group"] in proposals["relevance_groups"]
+        for query in proposals["queries"]
+    )
+    assert all(
+        relevant_id in sample_ids
+        for group in proposals["relevance_groups"].values()
+        for relevant_id in group
+    )
 
 
 def test_evaluate_response_reports_reciprocal_rank_and_relevant_rank_shift():
@@ -66,8 +103,31 @@ def test_evaluate_response_reports_reciprocal_rank_and_relevant_rank_shift():
 
     assert metrics.reciprocal_rank == 1.0
     assert metrics.hit_at_3 == 1
+    assert metrics.recall_at_10 == 1.0
+    assert metrics.ndcg_at_10 == 1.0
     assert metrics.first_relevant_rank == 1
     assert metrics.relevant_rank_shifts == (1,)
+
+
+def test_evaluate_response_reports_recall_and_ndcg_at_ten():
+    response = SearchResponse(
+        query="query",
+        mode="sparse",
+        total_candidates=11,
+        results=[make_result(incident_id, incident_id) for incident_id in range(1, 12)],
+    )
+
+    metrics = evaluate_response(
+        response,
+        relevant_ids={str(UUID(int=2)), str(UUID(int=11))},
+    )
+
+    assert metrics.reciprocal_rank == 0.5
+    assert metrics.hit_at_3 == 1
+    assert metrics.recall_at_10 == 0.5
+    assert metrics.ndcg_at_10 == pytest.approx(
+        (1 / math.log2(3)) / (1 + 1 / math.log2(3))
+    )
 
 
 def test_summarize_counts_misses_at_cutoff_plus_one():
@@ -76,12 +136,16 @@ def test_summarize_counts_misses_at_cutoff_plus_one():
             QueryMetrics(
                 reciprocal_rank=0.5,
                 hit_at_3=1,
+                recall_at_10=0.25,
+                ndcg_at_10=0.5,
                 first_relevant_rank=2,
                 relevant_rank_shifts=(),
             ),
             QueryMetrics(
                 reciprocal_rank=0.0,
                 hit_at_3=0,
+                recall_at_10=0.0,
+                ndcg_at_10=0.0,
                 first_relevant_rank=None,
                 relevant_rank_shifts=(),
             ),
@@ -91,4 +155,36 @@ def test_summarize_counts_misses_at_cutoff_plus_one():
 
     assert summary["mrr"] == 0.25
     assert summary["hit_at_3"] == 0.5
+    assert summary["recall_at_10"] == 0.125
+    assert summary["ndcg_at_10"] == 0.25
     assert summary["mean_first_relevant_rank"] == 6.5
+
+
+def test_evaluation_compares_sparse_with_all_search_modes():
+    assert MODES == ("vector", "sparse", "hybrid", "hybrid+rerank")
+
+
+def test_evaluate_queries_collects_metrics_for_sparse_mode():
+    def response_for_mode(_db, query, _dataset, _embeddings, mode, _weights):
+        return SearchResponse(
+            query=query["query"],
+            mode=mode,
+            total_candidates=1,
+            results=[make_result(1, 1)],
+        )
+
+    with patch(
+        "evaluation.simple_eval.run_query",
+        side_effect=response_for_mode,
+    ):
+        metrics = evaluate_queries(
+            MagicMock(),
+            [{"query": "sample", "relevant_ids": [str(UUID(int=1))]}],
+            {"top_k": 5},
+            MagicMock(),
+        )
+
+    assert set(metrics) == set(MODES)
+    assert len(metrics["sparse"]) == 1
+    assert metrics["sparse"][0].reciprocal_rank == 1.0
+    assert metrics["sparse"][0].ndcg_at_10 == 1.0
