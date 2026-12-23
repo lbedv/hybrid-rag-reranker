@@ -343,24 +343,41 @@ def print_report(
             f"{metrics['recall_at_10']:.3f} | {metrics['ndcg_at_10']:.3f} | "
             f"{metrics['mean_first_relevant_rank']:.2f} |"
         )
-    print("\nRetrieval results:")
-    print(
-        "| Mode | MRR | hit@3 | recall@10 | nDCG@10 | "
-        "mean first relevant rank | mean relevant rank shift* |"
-    )
-    print("|---|---:|---:|---:|---:|---:|---:|")
-    for mode in MODES:
-        summary = summarize(metrics_by_mode[mode], top_k)
-        shift = (
-            f"{summary['mean_relevant_rank_shift']:+.2f}"
-            if mode == "hybrid+rerank"
-            else "—"
-        )
+
+    def print_mode_metrics(indices: Sequence[int] | None = None) -> None:
         print(
-            f"| {mode} | {summary['mrr']:.3f} | {summary['hit_at_3']:.3f} | "
-            f"{summary['recall_at_10']:.3f} | {summary['ndcg_at_10']:.3f} | "
-            f"{summary['mean_first_relevant_rank']:.2f} | {shift} |"
+            "| Mode | MRR | hit@3 | recall@10 | nDCG@10 | "
+            "mean first relevant rank | mean relevant rank shift* |"
         )
+        print("|---|---:|---:|---:|---:|---:|---:|")
+        for mode in MODES:
+            mode_metrics = metrics_by_mode[mode]
+            if indices is not None:
+                mode_metrics = [mode_metrics[index] for index in indices]
+            summary = summarize(mode_metrics, top_k)
+            shift = (
+                f"{summary['mean_relevant_rank_shift']:+.2f}"
+                if mode == "hybrid+rerank"
+                else "—"
+            )
+            print(
+                f"| {mode} | {summary['mrr']:.3f} | "
+                f"{summary['hit_at_3']:.3f} | "
+                f"{summary['recall_at_10']:.3f} | "
+                f"{summary['ndcg_at_10']:.3f} | "
+                f"{summary['mean_first_relevant_rank']:.2f} | {shift} |"
+            )
+
+    print("\nRetrieval results:")
+    print_mode_metrics()
+    metadata_indices = [
+        index
+        for index, query in enumerate(queries)
+        if query.get("type") == "metadata_sensitive"
+    ]
+    if metadata_indices:
+        print(f"\nMetadata-sensitive subset ({len(metadata_indices)} queries):")
+        print_mode_metrics(metadata_indices)
     if split == "test":
         print("\nTest queries with no relevant hit in top_k:")
         misses_found = False

@@ -71,29 +71,42 @@ def sparse_retrieval(
 ) -> list[dict[str, Any]]:
     """
     Sparse retrieval using PostgreSQL Full-Text Search (tsvector).
-    Returns up to `limit` candidates ranked by ts_rank_cd descending.
+    Falls back to any query term only when the strict query has no matches.
     """
-    tsquery = func.websearch_to_tsquery("english", query_text)
-    rank_col = func.ts_rank_cd(Incident.search_vector, tsquery).label("sparse_score")
 
-    stmt = (
-        select(
-            Incident.id,
-            Incident.title,
-            Incident.content,
-            Incident.category,
-            Incident.region,
-            Incident.severity_level,
-            Incident.occurred_at,
-            rank_col,
+    def search(tsquery: Any) -> list[Any]:
+        rank_col = func.ts_rank_cd(
+            Incident.search_vector, tsquery
+        ).label("sparse_score")
+        stmt = (
+            select(
+                Incident.id,
+                Incident.title,
+                Incident.content,
+                Incident.category,
+                Incident.region,
+                Incident.severity_level,
+                Incident.occurred_at,
+                rank_col,
+            )
+            .where(Incident.search_vector.op("@@")(tsquery))
+            .order_by(rank_col.desc())
+            .limit(limit)
         )
-        .where(Incident.search_vector.op("@@")(tsquery))
-        .order_by(rank_col.desc())
-        .limit(limit)
-    )
-    if region:
-        stmt = stmt.where(func.lower(Incident.region) == region.strip().lower())
-    rows = db.execute(stmt).all()
+        if region:
+            stmt = stmt.where(
+                func.lower(Incident.region) == region.strip().lower()
+            )
+        return db.execute(stmt).all()
+
+    rows = search(func.websearch_to_tsquery("english", query_text))
+    if not rows:
+        query_vector = func.to_tsvector("english", query_text)
+        query_terms = func.array_to_string(
+            func.tsvector_to_array(query_vector),
+            " | ",
+        )
+        rows = search(func.to_tsquery("english", query_terms))
 
     candidates: list[dict[str, Any]] = []
     for rank, row in enumerate(rows, start=1):

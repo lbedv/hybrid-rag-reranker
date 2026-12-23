@@ -93,6 +93,38 @@ def test_search_sparse_mode_uses_full_text_without_embedding(client):
     get_embedding.assert_not_called()
 
 
+def test_search_sparse_falls_back_to_any_query_term(client):
+    response = client.post(
+        "/api/v1/search",
+        json={
+            "query": "ERR-PORT-ROTTERDAM-882 nonexistentterm",
+            "top_k": 50,
+            "mode": "sparse",
+        },
+    )
+
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert any(
+        item["id"] == "9470ae23-cd48-5ea8-89d7-72d9842cda6e"
+        for item in results
+    )
+
+
+def test_search_sparse_returns_no_results_when_no_terms_match(client):
+    response = client.post(
+        "/api/v1/search",
+        json={
+            "query": "unmatchedtokenanother unmatchedtoken",
+            "top_k": 5,
+            "mode": "sparse",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["results"] == []
+
+
 def test_search_hybrid_rerank_breakdown_and_factors(client):
     """Test full hybrid+rerank pipeline returns factor breakdown and rank movements."""
     payload = {

@@ -2,7 +2,7 @@
   "reference_now": "2026-11-20T12:00:00+00:00",
   "top_k": 50,
   "label_status": "source_audited_user_review_recommended",
-  "label_note": "Relevant groups were checked against the titles and descriptions of all 100 sample incidents. This audit used source text only, not retriever output; user review is still recommended.",
+  "label_note": "Relevant groups were checked against the source text and metadata of all 100 sample incidents. Metadata-sensitive labels use category, region, severity, and occurrence time from the source, not retriever output; user review is still recommended.",
   "queries": [
     {
       "id": "long-beach-paraphrase-1",
@@ -614,6 +614,138 @@
         "243ae31a-1e5d-5fbf-a03d-b3942b172b66",
         "bdba655f-4188-5633-8ba6-8dee1156fd6d",
         "9e59f918-1537-5fcf-b78a-e19a156636ea"
+      ]
+    },
+    {
+      "id": "metadata-chemical-spill-newest-latam",
+      "query": "What is the newest critical chemical drum spill in LATAM?",
+      "type": "metadata_sensitive",
+      "split": "tuning",
+      "category": "damage",
+      "region": "LATAM",
+      "relevant_ids": [
+        "d21955f5-72c7-5454-a916-3cf7bd532104"
+      ]
+    },
+    {
+      "id": "metadata-long-beach-newest-eu-west",
+      "query": "Find the most recent Long Beach container delay affecting EU-West.",
+      "type": "metadata_sensitive",
+      "split": "tuning",
+      "category": "delay",
+      "region": "EU-West",
+      "relevant_ids": [
+        "3aad2383-9a2f-547d-90a7-07d2f6f6bb01"
+      ]
+    },
+    {
+      "id": "metadata-pharma-seal-newest-eu-west",
+      "query": "What is the latest counterfeit pharmaceutical seal incident in EU-West?",
+      "type": "metadata_sensitive",
+      "split": "tuning",
+      "category": "security",
+      "region": "EU-West",
+      "relevant_ids": [
+        "7a05c6c4-5ede-59ed-865e-6b9c558db52b"
+      ]
+    },
+    {
+      "id": "metadata-agv-newest-us-east",
+      "query": "Which US-East warehouse AGV incident is the newest?",
+      "type": "metadata_sensitive",
+      "split": "tuning",
+      "category": "hardware",
+      "region": "US-East",
+      "relevant_ids": [
+        "2c8214d1-28e9-50ed-a999-50125d4de656"
+      ]
+    },
+    {
+      "id": "metadata-solar-damage-newest-eu-west",
+      "query": "What is the most recent solar-panel rail damage in EU-West?",
+      "type": "metadata_sensitive",
+      "split": "tuning",
+      "category": "damage",
+      "region": "EU-West",
+      "relevant_ids": [
+        "ab6cedee-4c37-56ac-bb49-c69bdeb82d5d"
+      ]
+    },
+    {
+      "id": "metadata-rhine-grounding-newest-latam",
+      "query": "Which Rhine barge grounding in LATAM happened most recently?",
+      "type": "metadata_sensitive",
+      "split": "tuning",
+      "category": "delay",
+      "region": "LATAM",
+      "relevant_ids": [
+        "903448e6-adb1-514f-8b19-6917251706ff"
+      ]
+    },
+    {
+      "id": "metadata-critical-vaccine-failure",
+      "query": "Which critical vaccine cold-chain failure is the most recent?",
+      "type": "metadata_sensitive",
+      "split": "tuning",
+      "category": "damage",
+      "region": "EU-West",
+      "relevant_ids": [
+        "acb45b3f-7feb-51db-b8d8-efe4ac45ca4a"
+      ]
+    },
+    {
+      "id": "metadata-customs-hold-newest-eu-west",
+      "query": "What is the latest high-priority customs inspection hold in Rotterdam?",
+      "type": "metadata_sensitive",
+      "split": "tuning",
+      "category": "customs",
+      "region": "EU-West",
+      "relevant_ids": [
+        "6a77fce8-3205-5d3c-8de0-f603ae1e4b8d"
+      ]
+    },
+    {
+      "id": "metadata-customs-portal-outage-newest",
+      "query": "Which customs portal outage most recently halted clearance?",
+      "type": "metadata_sensitive",
+      "split": "test",
+      "category": "customs",
+      "region": "EU-West",
+      "relevant_ids": [
+        "00b36f09-26ee-5d88-9729-179503e7a178"
+      ]
+    },
+    {
+      "id": "metadata-airport-blizzard-newest-us-east",
+      "query": "What was the latest severe airport tarmac delay in US-East?",
+      "type": "metadata_sensitive",
+      "split": "test",
+      "category": "delay",
+      "region": "US-East",
+      "relevant_ids": [
+        "ebcb1759-c1d4-5a15-a5fc-413eee544f93"
+      ]
+    },
+    {
+      "id": "metadata-subsea-fiber-newest-latam",
+      "query": "Which LATAM subsea fiber cut occurred most recently?",
+      "type": "metadata_sensitive",
+      "split": "test",
+      "category": "network",
+      "region": "LATAM",
+      "relevant_ids": [
+        "6788c8b0-90bd-55be-bb16-fff7a91ea1cd"
+      ]
+    },
+    {
+      "id": "metadata-smartphone-theft-newest-eu-west",
+      "query": "What is the newest EU-West smartphone pallet theft?",
+      "type": "metadata_sensitive",
+      "split": "test",
+      "category": "lost",
+      "region": "EU-West",
+      "relevant_ids": [
+        "d63f3b3c-bfde-59fa-8514-99dda2e79d94"
       ]
     }
   ]

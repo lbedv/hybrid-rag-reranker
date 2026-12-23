@@ -8,12 +8,15 @@ from uuid import UUID
 import pytest
 
 from app.schemas.search import SearchResponse, SearchResultItem
+from app.services.reranker import RerankerWeights
 from evaluation.simple_eval import (
     MODES,
     QueryMetrics,
     evaluate_response,
     evaluate_queries,
     load_queries,
+    print_report,
+    request_for,
     summarize,
 )
 
@@ -36,12 +39,12 @@ def make_result(
     )
 
 
-def test_evaluation_queries_have_24_tuning_and_12_test_split():
+def test_evaluation_queries_have_32_tuning_and_16_test_split():
     dataset = load_queries()
 
-    assert len(dataset["queries"]) == 36
-    assert sum(query["split"] == "tuning" for query in dataset["queries"]) == 24
-    assert sum(query["split"] == "test" for query in dataset["queries"]) == 12
+    assert len(dataset["queries"]) == 48
+    assert sum(query["split"] == "tuning" for query in dataset["queries"]) == 32
+    assert sum(query["split"] == "test" for query in dataset["queries"]) == 16
     assert dataset["label_status"] == "source_audited_user_review_recommended"
     tuning_labels = {
         incident_id
@@ -69,7 +72,25 @@ def test_evaluation_labels_are_source_audited_not_retriever_derived():
     assert {query["type"] for query in dataset["queries"]} == {
         "paraphrase",
         "natural_question",
+        "metadata_sensitive",
     }
+    metadata_queries = [
+        query
+        for query in dataset["queries"]
+        if query["type"] == "metadata_sensitive"
+    ]
+    assert len(metadata_queries) == 12
+    assert all(
+        query.get("category") and query.get("region")
+        for query in metadata_queries
+    )
+    metadata_request = request_for(
+        metadata_queries[0],
+        dataset,
+        "hybrid+rerank",
+    )
+    assert metadata_request.category == metadata_queries[0]["category"]
+    assert metadata_request.region == metadata_queries[0]["region"]
     assert len({query["id"] for query in dataset["queries"]}) == len(
         dataset["queries"]
     )
@@ -165,6 +186,57 @@ def test_summarize_counts_misses_at_cutoff_plus_one():
     assert summary["recall_at_10"] == 0.125
     assert summary["ndcg_at_10"] == 0.25
     assert summary["mean_first_relevant_rank"] == 6.5
+
+
+def test_print_report_separates_metadata_sensitive_metrics(capsys):
+    ordinary_metric = QueryMetrics(
+        reciprocal_rank=0.25,
+        hit_at_3=0,
+        recall_at_10=1.0,
+        ndcg_at_10=0.5,
+        first_relevant_rank=4,
+        relevant_rank_shifts=(),
+    )
+    metadata_metric = QueryMetrics(
+        reciprocal_rank=1.0,
+        hit_at_3=1,
+        recall_at_10=1.0,
+        ndcg_at_10=1.0,
+        first_relevant_rank=1,
+        relevant_rank_shifts=(),
+    )
+    metrics_by_mode = {
+        mode: [ordinary_metric, metadata_metric] for mode in MODES
+    }
+    weights = RerankerWeights(
+        weight_v=0.5,
+        weight_t=0.25,
+        weight_c=0.15,
+        weight_s=0.1,
+    )
+    grid_metrics = {
+        "mrr": 1.0,
+        "hit_at_3": 1.0,
+        "recall_at_10": 1.0,
+        "ndcg_at_10": 1.0,
+        "mean_first_relevant_rank": 1.0,
+    }
+
+    print_report(
+        "test",
+        metrics_by_mode,
+        top_k=10,
+        selected_weights=weights,
+        grid_scores=[(weights, grid_metrics)],
+        queries=[
+            {"id": "ordinary", "query": "general query", "type": "natural_question"},
+            {"id": "metadata", "query": "latest critical incident", "type": "metadata_sensitive"},
+        ],
+    )
+
+    output = capsys.readouterr().out
+    assert "Metadata-sensitive subset (1 queries):" in output
+    assert output.count("| vector | 1.000 |") == 1
 
 
 def test_evaluation_compares_sparse_with_all_search_modes():

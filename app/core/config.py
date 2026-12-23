@@ -20,10 +20,10 @@ class Settings(BaseSettings):
     DEFAULT_HALF_LIFE_DAYS: float = 30.0
 
     # Default weights: (V, T, C, S)
-    WEIGHT_V: float = 0.50
-    WEIGHT_T: float = 0.25
-    WEIGHT_C: float = 0.15
-    WEIGHT_S: float = 0.10
+    WEIGHT_V: float = 0.70
+    WEIGHT_T: float = 0.15
+    WEIGHT_C: float = 0.10
+    WEIGHT_S: float = 0.05
 
 
 settings = Settings()

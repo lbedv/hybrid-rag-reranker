@@ -64,7 +64,8 @@ Live API smoke verification completed with Gemini embeddings (`gemini-embedding-
 - Ingestion: **100/100** sample incidents inserted; all stored vectors had 1536 dimensions.
 - Live RAG: **3/3** requests returned answers with source citations.
 
-See Retrieval Evaluation below for the current 36-query benchmark results.
+The current retrieval results below use the expanded 48-query evaluation set:
+32 tuning queries and 16 held-out test queries.
 
 ### 2. Start PostgreSQL with `pgvector`
 ```bash
@@ -131,18 +132,35 @@ Run the held-out test split:
 python evaluation/simple_eval.py --split test
 ```
 
-The 36-query set contains paraphrases and natural-language questions. Its topics are split before evaluation: 24 tuning queries and 12 held-out test queries, with no relevant incident IDs shared across splits. The script selects reranker weights using only the tuning split (grid search over 8 weight combinations), then evaluates all four modes on the test split. It reports MRR, hit@3, recall@10, nDCG@10, and mean first relevant rank. Use `--split tuning` to inspect tuning performance or `--split all` to run the full query set. Relevance groups were audited against the sample incident text without retriever output; user review is still recommended. The reference timestamp and labels are in `evaluation/queries.json`.
+The 48-query set includes paraphrases, natural-language questions, and 12 metadata-sensitive queries with category and region filters. It is split before evaluation: 32 tuning queries and 16 held-out test queries, with no relevant incident IDs shared across splits. The script selects reranker weights using only the tuning split (grid search over 8 weight combinations), then evaluates all four modes on the test split. It reports MRR, hit@3, recall@10, nDCG@10, and mean first relevant rank. Use `--split tuning` to inspect tuning performance or `--split all` to run the full query set. Relevance labels were selected from the sample source text and metadata, not retriever output; user review is still recommended. The reference timestamp and labels are in `evaluation/queries.json`.
 
-Measured test results from an actual run using Gemini embeddings (`gemini-embedding-001`, 1536 dimensions), after freshly ingesting all 100 sample incidents into a disposable PostgreSQL database (12 test queries, `top_k=50`):
+### Gemini tuning and held-out test
 
-| Mode | MRR | hit@3 | recall@10 | nDCG@10 | Mean first relevant rank |
-|---|---:|---:|---:|---:|---:|
-| `vector` | 1.000 | 1.000 | 1.000 | 1.000 | 1.00 |
-| `sparse` | 0.083 | 0.083 | 0.083 | 0.083 | 46.83 |
-| `hybrid` | 1.000 | 1.000 | 1.000 | 1.000 | 1.00 |
-| `hybrid+rerank` | 1.000 | 1.000 | 0.963 | 0.968 | 1.00 |
+Measured on 2026-12-22 with Gemini embeddings (`gemini-embedding-001`, 1536 dimensions), after ingesting all 100 sample incidents into a disposable PostgreSQL database. Evaluation used `top_k=50` and the fixed reference time in `evaluation/queries.json`. Eight metadata-sensitive queries were reserved for tuning and four separate metadata-sensitive queries for held-out test; no relevant IDs are shared across splits.
 
-Tuning selected `V=0.70, T=0.15, C=0.10, S=0.05`, using only tuning queries. Hybrid and vector tie on these metrics; reranking retains MRR and hit@3 but lowers recall@10 and nDCG@10 versus hybrid (mean relevant-document rank shift `-0.31`, where negative is worse). The sparse baseline is poor on this split. Because the corpus and queries are synthetic and small, these measurements do not establish that any mode generalizes or is generally superior.
+Tuning selected `V=0.70, T=0.15, C=0.10, S=0.05`. The application defaults use those tuning-selected weights. On the 8 metadata-sensitive tuning queries, reranking improved MRR from `0.556` to `0.775`, nDCG@10 from `0.668` to `0.831`, and mean first relevant rank from `2.38` to `1.75`.
+
+| Tuning subset | Mode | MRR | hit@3 | recall@10 | nDCG@10 | Mean first relevant rank | Mean relevant rank shift* |
+|---|---|---:|---:|---:|---:|---:|---:|
+| All tuning (32) | `hybrid` | 0.889 | 0.938 | 1.000 | 0.917 | 1.34 | — |
+| All tuning (32) | `hybrid+rerank` | 0.944 | 0.969 | 0.997 | 0.952 | 1.19 | -0.09 |
+| Metadata-sensitive (8) | `hybrid` | 0.556 | 0.750 | 1.000 | 0.668 | 2.38 | — |
+| Metadata-sensitive (8) | `hybrid+rerank` | 0.775 | 0.875 | 1.000 | 0.831 | 1.75 | +0.62 |
+
+The held-out test was run once. Its overall result is mixed: reranking tied hybrid on MRR and hit@3, but reduced recall@10 and nDCG@10. The separate metadata-sensitive subset improved with reranking; these held-out results did not change the selected weights.
+
+| Test subset | Mode | MRR | hit@3 | recall@10 | nDCG@10 | Mean first relevant rank | Mean relevant rank shift* |
+|---|---|---:|---:|---:|---:|---:|---:|
+| All test (16) | `vector` | 0.877 | 0.938 | 1.000 | 0.907 | 1.44 | — |
+| All test (16) | `sparse` | 0.823 | 0.875 | 0.875 | 0.823 | 2.06 | — |
+| All test (16) | `hybrid` | 0.927 | 1.000 | 0.979 | 0.924 | 1.19 | — |
+| All test (16) | `hybrid+rerank` | 0.927 | 1.000 | 0.951 | 0.899 | 1.19 | -0.54 |
+| Metadata-sensitive (4) | `vector` | 0.508 | 0.750 | 1.000 | 0.629 | 2.75 | — |
+| Metadata-sensitive (4) | `sparse` | 0.812 | 0.750 | 1.000 | 0.858 | 1.75 | — |
+| Metadata-sensitive (4) | `hybrid` | 0.708 | 1.000 | 1.000 | 0.783 | 1.75 | — |
+| Metadata-sensitive (4) | `hybrid+rerank` | 0.875 | 1.000 | 1.000 | 0.908 | 1.25 | +0.50 |
+
+There were no held-out queries without a relevant result in the top 50. Positive rank shift means the reranker moved relevant documents upward; negative means it moved them down. The corpus and queries are synthetic and small, so these results do not establish that any mode generalizes or is generally superior.
 
 The dataset is synthetic and limited in size. Offline embeddings are deterministic hash-based pseudo-vectors, not semantic embeddings; offline vector results should not be interpreted as semantic-search quality.
 
