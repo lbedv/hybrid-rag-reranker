@@ -1,3 +1,6 @@
+from typing import Literal
+
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,6 +17,18 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "text-embedding-3-small"
     EMBEDDING_DIM: int = 1536
     COMPLETION_MODEL: str = "gpt-4o-mini"
+
+    # Public demo protections
+    PUBLIC_MODE: bool = True
+    PUBLIC_IP_REQUEST_LIMIT: int = Field(default=5, gt=0)
+    PUBLIC_IP_WINDOW_SECONDS: int = Field(default=60, gt=0)
+    PUBLIC_DAILY_REQUEST_LIMIT: int = Field(default=100, gt=0)
+    PUBLIC_RESPONSE_CACHE_TTL_SECONDS: int = Field(default=86400, gt=0)
+    CLIENT_IP_SOURCE: Literal[
+        "peer",
+        "render_cf_connecting_ip",
+        "cloud_run_x_forwarded_for",
+    ] = "peer"
 
     # Default retrieval & reranking parameters
     DEFAULT_RRF_K: int = 60

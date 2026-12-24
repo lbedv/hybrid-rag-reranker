@@ -1,18 +1,24 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, text
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.sql import literal_column
 from sqlalchemy.orm import Session
 from uuid import UUID
 
 from app.api.deps import get_db
-from app.db.models import Incident
+from app.core.config import settings
+from app.db.models import Incident, PublicResponseCache
 from app.schemas.incident import IncidentCreate, IngestResponse
 from app.schemas.rag import RagRequest, RagResponse
 from app.schemas.search import SearchRequest, SearchResponse
 from app.services.embedding import embedding_service
+from app.services.public_api import (
+    PublicProtectionUnavailable,
+    cache_public_response,
+    prepare_public_request,
+)
 from app.services.retriever import retrieve
 from app.services.rag import generate_rag_response
 
@@ -66,6 +72,11 @@ def ingest_documents(
     Inserts incident documents with pgvector embeddings and FTS tsvector.
     Handles intra-batch duplicates and updates conflicts only when embedding provenance changes.
     """
+    if settings.PUBLIC_MODE:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document ingestion is disabled in public mode",
+        )
     if not documents:
         return IngestResponse(total=0, inserted=0, updated=0, skipped=0)
 
@@ -176,6 +187,8 @@ def ingest_documents(
     try:
         result = db.execute(insert_stmt)
         outcomes = result.all()
+        if outcomes:
+            db.execute(delete(PublicResponseCache))
         db.commit()
     except Exception as exc:
         db.rollback()
@@ -203,6 +216,7 @@ def ingest_documents(
 )
 def search_documents(
     request: SearchRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
 ):
     """
@@ -212,9 +226,26 @@ def search_documents(
     - mode='hybrid+rerank': Full two-stage pipeline with Metadata Reranker.
     """
     try:
-        return retrieve(db, request)
+        cache_key, cached_response = prepare_public_request(
+            db,
+            http_request,
+            request,
+            "/api/v1/search",
+            SearchResponse,
+        )
+        if cached_response is not None:
+            return cached_response
+        response = retrieve(db, request)
+        cache_public_response(db, cache_key, response)
+        return response
     except HTTPException:
         raise
+    except PublicProtectionUnavailable as exc:
+        logger.exception("Public search protection failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Public request protection unavailable",
+        ) from exc
     except Exception as exc:
         logger.exception("Search request failed")
         raise HTTPException(
@@ -230,17 +261,37 @@ def search_documents(
 )
 def rag_chat(
     request: RagRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
 ):
     """Retrieve incidents, then synthesize a grounded answer with numbered citations."""
-    search_request = SearchRequest.model_validate(request.model_dump())
     try:
+        cache_key, cached_response = prepare_public_request(
+            db,
+            http_request,
+            request,
+            "/api/v1/rag/chat",
+            RagResponse,
+        )
+        if cached_response is not None:
+            return cached_response
+        search_request = SearchRequest.model_validate(request.model_dump())
         search_response = retrieve(db, search_request)
-        return generate_rag_response(
+        response = generate_rag_response(
             query=request.query,
             mode=request.mode,
             search_response=search_response,
         )
+        cache_public_response(db, cache_key, response)
+        return response
+    except HTTPException:
+        raise
+    except PublicProtectionUnavailable as exc:
+        logger.exception("Public RAG protection failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Public request protection unavailable",
+        ) from exc
     except Exception as exc:
         logger.exception("RAG request failed")
         raise HTTPException(

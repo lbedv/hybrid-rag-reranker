@@ -14,7 +14,12 @@ class RerankerWeightsSchema(BaseModel):
 
 
 class SearchRequest(BaseModel):
-    query: str = Field(..., min_length=1, description="Search query string")
+    query: str = Field(
+        ...,
+        min_length=1,
+        max_length=500,
+        description="Search query string",
+    )
     top_k: int = Field(default=5, ge=1, le=50, description="Number of results to return")
     mode: SearchMode = Field(
         default="hybrid+rerank",

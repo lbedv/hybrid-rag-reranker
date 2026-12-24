@@ -3,13 +3,15 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     Computed,
+    Date,
     DateTime,
     Index,
+    Integer,
     SmallInteger,
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 
 from app.core.config import settings
 from app.db.session import Base
@@ -51,3 +53,30 @@ class Incident(Base):
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
     )
+
+
+class IpRateLimitCounter(Base):
+    __tablename__ = "ip_rate_limit_counters"
+
+    ip_hash = Column(String(64), primary_key=True)
+    window_start = Column(DateTime(timezone=True), primary_key=True)
+    request_count = Column(Integer, nullable=False)
+
+    __table_args__ = (
+        Index("ix_ip_rate_limit_window_start", "window_start"),
+    )
+
+
+class DailyRequestCounter(Base):
+    __tablename__ = "daily_request_counters"
+
+    usage_date = Column(Date, primary_key=True)
+    request_count = Column(Integer, nullable=False)
+
+
+class PublicResponseCache(Base):
+    __tablename__ = "public_response_cache"
+
+    cache_key = Column(String(64), primary_key=True)
+    response = Column(JSONB, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
