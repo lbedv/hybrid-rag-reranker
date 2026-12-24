@@ -86,9 +86,42 @@ On API startup, the application recreates the extension and tables. Replace `hyb
 python3 -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+# Set PUBLIC_MODE=false in .env before starting if you need local ingestion.
 uvicorn app.main:app --reload --port 8000
 ```
 Interactive API documentation (Swagger UI) is available at: **http://localhost:8000/docs**
+
+Do not disable public protections on a publicly reachable service.
+
+### Render deployment with Neon
+
+The repository includes a Render Blueprint and a Docker image that can also run on Cloud Run. The Blueprint selects Render's free web-service plan and caps the service at one instance; check the current plan limits and pricing before creating resources. No cloud resources are created by these instructions.
+
+1. Create a Neon project and an empty database. In the Neon SQL Editor, enable pgvector:
+   ```sql
+   CREATE EXTENSION IF NOT EXISTS vector;
+   ```
+2. For a one-time Gemini seed from your machine, copy `.env.example` to `.env` and set `DATABASE_URL`, `OPENAI_API_KEY`, the Gemini-compatible `OPENAI_BASE_URL`, `EMBEDDING_MODEL=gemini-embedding-001`, and `EMBEDDING_DIM=1536`. Keep `.env` local and never commit it. Use a Neon connection string with TLS; change its scheme from `postgresql://` to `postgresql+psycopg://` for this project's psycopg driver.
+3. Start the API locally with public mode disabled only for this local seed operation:
+   ```bash
+   PUBLIC_MODE=false python -m app.run
+   ```
+   Startup creates the application tables in the empty Neon database. In another terminal, ingest the sample set once:
+   ```bash
+   curl -X POST http://localhost:8080/api/v1/documents/ingest \
+     -H "Content-Type: application/json" \
+     -d @data/sample_incidents.json
+   ```
+   Expect `inserted: 100`. Stop the local process when done; the deployed service uses `PUBLIC_MODE=true`. Re-ingestion with the same embedding model is skipped by provenance, so it does not call Gemini again.
+4. In Render, create a Blueprint from the repository and review `render.yaml` before applying it. Provide the Neon `DATABASE_URL` and Gemini API key when prompted; the Blueprint does not contain credentials. The service is configured for one free instance, Render Cloudflare client-IP handling, and `/health` checks. Use the same Neon database and Gemini model settings as in the local seed step.
+
+The Render Blueprint sets `CLIENT_IP_SOURCE=render_cf_connecting_ip`: the app accepts only a single valid IP from `CF-Connecting-IP`, and falls back to the direct peer if that header is missing or invalid. It ignores `X-Forwarded-For` on Render. This relies on all public traffic passing through Render's Cloudflare edge, which must replace client-supplied `CF-Connecting-IP`; do not expose a path that bypasses that edge.
+
+For Cloud Run portability, set `CLIENT_IP_SOURCE=cloud_run_x_forwarded_for`. Cloud Run's trusted appended proxy entry is handled separately from Render's Cloudflare header; the app uses the address immediately before that appended entry. Cloud Run supplies `PORT`; the container binds to `0.0.0.0` on that port.
+
+If deploying the same image to Cloud Run, store `DATABASE_URL` and `OPENAI_API_KEY` in Secret Manager, configure the service to use those secrets, set `CLIENT_IP_SOURCE=cloud_run_x_forwarded_for`, and set `--max 1` (or another deliberately low cap). Cloud Run provides the ingress `PORT`; deploy into a region with network access to the Neon endpoint. These are manual steps; this stage does not create cloud resources.
+
+Manual steps required for Render: create the Neon project/database and enable pgvector; seed it from your machine as above; connect the repository in Render; review and apply the Blueprint; add the Neon connection string and Gemini key as secrets; verify `/health` and the public limits. Do not push or create a Render service until you have reviewed the Stage 2 diff and explicitly approved those actions.
 
 ---
 
@@ -110,6 +143,12 @@ curl -X POST http://localhost:8000/api/v1/documents/ingest \
 # {"total":100,"inserted":100,"updated":0,"skipped":0}
 ```
 The response reports `inserted`, `updated`, and `skipped` counts. Rows are updated on conflict only when their embedding provenance changes: `offline`, the configured embedding model name, or `external` for supplied vectors. Re-ingesting rows with matching provenance skips them.
+
+### Public demo protections
+
+`PUBLIC_MODE` defaults to `true`: document ingestion is disabled, public search and chat queries are limited to 500 characters and `top_k` 10, and PostgreSQL enforces 5 requests per IP per minute plus 100 uncached requests per UTC day. Identical search/chat requests are cached for 24 hours. Cache hits count toward the per-IP limit but not the global daily limit. Set `PUBLIC_MODE=false` only for a trusted local environment that needs ingestion or larger API results; direct evaluation calls are not subject to the public API `top_k` cap.
+
+The IP limiter hashes IP addresses before storing them and deletes older window counters on subsequent requests. `CLIENT_IP_SOURCE` selects `peer`, `render_cf_connecting_ip`, or `cloud_run_x_forwarded_for`. The default `peer` ignores forwarded headers. Render mode uses only a validated `CF-Connecting-IP` value and falls back to the direct peer; Cloud Run mode uses the client IP immediately before Google's trusted appended `X-Forwarded-For` entry.
 
 ### Grounded RAG Chat
 Retrieve incidents and generate an answer with numbered source citations:

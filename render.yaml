@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: hybrid-rag-reranker
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    scaling:
+      minInstances: 0
+      maxInstances: 1
+    envVars:
+      - key: PUBLIC_MODE
+        value: "true"
+      - key: CLIENT_IP_SOURCE
+        value: render_cf_connecting_ip
+      - key: PUBLIC_IP_REQUEST_LIMIT
+        value: "5"
+      - key: PUBLIC_IP_WINDOW_SECONDS
+        value: "60"
+      - key: PUBLIC_DAILY_REQUEST_LIMIT
+        value: "100"
+      - key: PUBLIC_RESPONSE_CACHE_TTL_SECONDS
+        value: "86400"
+      - key: DATABASE_URL
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai/
+      - key: EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: EMBEDDING_DIM
+        value: "1536"
+      - key: COMPLETION_MODEL
+        value: gemini-3.5-flash-lite
