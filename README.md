@@ -134,6 +134,9 @@ curl http://localhost:8000/health
 # {"status":"ok","database":"connected","pgvector":"installed"}
 ```
 
+### Demo page
+Open **http://localhost:8000/** to ask a question and view the generated answer with its retrieved sources. The page calls the existing `/api/v1/rag/chat` endpoint and inserts answers and source fields as text.
+
 ### Ingest Documents (Idempotent)
 Ingest the included sample dataset of 100 supply chain incidents:
 ```bash

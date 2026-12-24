@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Incident Search Demo</title>
+    <style>
+      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+      body { max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+      h1, h2 { line-height: 1.2; }
+      form { display: grid; gap: 0.75rem; }
+      textarea, select, button { font: inherit; padding: 0.6rem; }
+      textarea { min-height: 6rem; resize: vertical; }
+      button { justify-self: start; cursor: pointer; }
+      article { border-top: 1px solid #8888; margin-top: 1rem; padding-top: 1rem; }
+      .metadata, #status { color: #777; }
+      #answer { white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Incident Search</h1>
+      <form id="question-form">
+        <label for="question">Question</label>
+        <textarea id="question" name="query" maxlength="500" required></textarea>
+        <label for="mode">Retrieval mode</label>
+        <select id="mode" name="mode">
+          <option value="hybrid+rerank">Hybrid with reranking</option>
+          <option value="hybrid">Hybrid</option>
+          <option value="sparse">Full-text only</option>
+          <option value="vector">Vector only</option>
+        </select>
+        <button id="submit" type="submit">Ask</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+      <section id="response" hidden>
+        <h2>Answer</h2>
+        <p id="answer"></p>
+        <h2>Sources</h2>
+        <div id="sources"></div>
+      </section>
+    </main>
+    <script>
+      const form = document.querySelector("#question-form");
+      const submitButton = document.querySelector("#submit");
+      const status = document.querySelector("#status");
+      const responseSection = document.querySelector("#response");
+      const answer = document.querySelector("#answer");
+      const sources = document.querySelector("#sources");
+
+      function appendText(parent, tag, value, className) {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        element.textContent = value;
+        parent.append(element);
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        responseSection.hidden = true;
+        sources.replaceChildren();
+        status.textContent = "Searching…";
+        submitButton.disabled = true;
+
+        try {
+          const result = await fetch("/api/v1/rag/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              query: form.elements.query.value,
+              mode: form.elements.mode.value,
+              top_k: 5,
+            }),
+          });
+          const data = await result.json();
+          if (!result.ok) {
+            throw new Error(data.detail || `Request failed (${result.status})`);
+          }
+
+          answer.textContent = data.answer;
+          if (data.sources.length === 0) {
+            appendText(sources, "p", "No sources were retrieved.");
+          }
+          for (const source of data.sources) {
+            const article = document.createElement("article");
+            appendText(article, "h3", `[${source.citation}] ${source.title}`);
+            appendText(
+              article,
+              "p",
+              `${source.category} · ${source.region || "Region not specified"} · Severity ${source.severity_level} · ${source.occurred_at}`,
+              "metadata",
+            );
+            appendText(article, "p", source.content);
+            sources.append(article);
+          }
+          responseSection.hidden = false;
+          status.textContent = "";
+        } catch (error) {
+          status.textContent = error instanceof Error
+            ? error.message
+            : "The request failed.";
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>

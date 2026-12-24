@@ -1,5 +1,8 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 
 from app.api.routes import router as api_router
 from app.db.session import init_db
@@ -20,3 +23,11 @@ app = FastAPI(
 )
 
 app.include_router(api_router)
+
+
+@app.get("/", include_in_schema=False)
+def demo_page() -> FileResponse:
+    return FileResponse(
+        Path(__file__).parent / "static" / "demo.html",
+        media_type="text/html",
+    )
