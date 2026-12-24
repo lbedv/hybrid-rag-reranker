@@ -95,7 +95,7 @@ Do not disable public protections on a publicly reachable service.
 
 ### Render deployment with Neon
 
-The repository includes a Render Blueprint and a Docker image that can also run on Cloud Run. The Blueprint selects Render's free web-service plan and caps the service at one instance; check the current plan limits and pricing before creating resources. No cloud resources are created by these instructions.
+The repository includes a Render Blueprint and a Docker image that can also run on Cloud Run. The Blueprint selects Render's free web-service plan; check the current plan limits and pricing before creating resources. No cloud resources are created by these instructions.
 
 1. Create a Neon project and an empty database. In the Neon SQL Editor, enable pgvector:
    ```sql
@@ -117,7 +117,7 @@ The repository includes a Render Blueprint and a Docker image that can also run 
 
 The Render Blueprint sets `CLIENT_IP_SOURCE=render_cf_connecting_ip`: the app accepts only a single valid IP from `CF-Connecting-IP`, and falls back to the direct peer if that header is missing or invalid. It ignores `X-Forwarded-For` on Render. This relies on all public traffic passing through Render's Cloudflare edge, which must replace client-supplied `CF-Connecting-IP`; do not expose a path that bypasses that edge.
 
-For Cloud Run portability, set `CLIENT_IP_SOURCE=cloud_run_x_forwarded_for`. Cloud Run's trusted appended proxy entry is handled separately from Render's Cloudflare header; the app uses the address immediately before that appended entry. Cloud Run supplies `PORT`; the container binds to `0.0.0.0` on that port.
+For direct Cloud Run ingress without a load balancer, set `CLIENT_IP_SOURCE=cloud_run_x_forwarded_for`. The app uses the last valid address in `X-Forwarded-For`; a single address is accepted, and leading entries are ignored. Cloud Run supplies `PORT`; the container binds to `0.0.0.0` on that port.
 
 If deploying the same image to Cloud Run, store `DATABASE_URL` and `OPENAI_API_KEY` in Secret Manager, configure the service to use those secrets, set `CLIENT_IP_SOURCE=cloud_run_x_forwarded_for`, and set `--max 1` (or another deliberately low cap). Cloud Run provides the ingress `PORT`; deploy into a region with network access to the Neon endpoint. These are manual steps; this stage does not create cloud resources.
 
@@ -148,7 +148,7 @@ The response reports `inserted`, `updated`, and `skipped` counts. Rows are updat
 
 `PUBLIC_MODE` defaults to `true`: document ingestion is disabled, public search and chat queries are limited to 500 characters and `top_k` 10, and PostgreSQL enforces 5 requests per IP per minute plus 100 uncached requests per UTC day. Identical search/chat requests are cached for 24 hours. Cache hits count toward the per-IP limit but not the global daily limit. Set `PUBLIC_MODE=false` only for a trusted local environment that needs ingestion or larger API results; direct evaluation calls are not subject to the public API `top_k` cap.
 
-The IP limiter hashes IP addresses before storing them and deletes older window counters on subsequent requests. `CLIENT_IP_SOURCE` selects `peer`, `render_cf_connecting_ip`, or `cloud_run_x_forwarded_for`. The default `peer` ignores forwarded headers. Render mode uses only a validated `CF-Connecting-IP` value and falls back to the direct peer; Cloud Run mode uses the client IP immediately before Google's trusted appended `X-Forwarded-For` entry.
+The IP limiter hashes IP addresses before storing them and deletes older window counters on subsequent requests. `CLIENT_IP_SOURCE` selects `peer`, `render_cf_connecting_ip`, or `cloud_run_x_forwarded_for`. The default `peer` ignores forwarded headers. Render mode uses only a validated `CF-Connecting-IP` value and falls back to the direct peer; Cloud Run mode uses the last valid `X-Forwarded-For` address, including when it is the only entry.
 
 ### Grounded RAG Chat
 Retrieve incidents and generate an answer with numbered source citations:

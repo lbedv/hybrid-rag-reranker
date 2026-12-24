@@ -176,30 +176,35 @@ def test_public_rag_chat_caches_answer_and_counts_one_daily_request(public_clien
     assert daily_count == 1
 
 
-def test_resolve_client_ip_uses_cloud_run_appended_client_address(monkeypatch):
+@pytest.mark.parametrize(
+    ("forwarded_for", "expected"),
+    [
+        ("192.0.2.200, 198.51.100.7", "198.51.100.7"),
+        ("198.51.100.7", "198.51.100.7"),
+        ("192.0.2.200, 198.51.100.7, 203.0.113.9", "203.0.113.9"),
+    ],
+)
+def test_resolve_client_ip_uses_last_cloud_run_forwarded_address(
+    monkeypatch, forwarded_for, expected
+):
     monkeypatch.setattr(settings, "CLIENT_IP_SOURCE", "cloud_run_x_forwarded_for")
     request = Request(
         {
             "type": "http",
-            "headers": [
-                (
-                    b"x-forwarded-for",
-                    b"192.0.2.200, 198.51.100.7, 35.191.0.1",
-                )
-            ],
+            "headers": [(b"x-forwarded-for", forwarded_for.encode("ascii"))],
             "client": ("10.0.0.1", 8080),
         }
     )
 
-    assert resolve_client_ip(request) == "198.51.100.7"
+    assert resolve_client_ip(request) == expected
 
 
-def test_resolve_client_ip_rejects_incomplete_cloud_run_forwarding(monkeypatch):
+def test_resolve_client_ip_rejects_empty_cloud_run_forwarded_address(monkeypatch):
     monkeypatch.setattr(settings, "CLIENT_IP_SOURCE", "cloud_run_x_forwarded_for")
     request = Request(
         {
             "type": "http",
-            "headers": [(b"x-forwarded-for", b"198.51.100.7")],
+            "headers": [(b"x-forwarded-for", b"198.51.100.7, ")],
             "client": ("10.0.0.1", 8080),
         }
     )

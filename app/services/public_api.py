@@ -39,7 +39,7 @@ def resolve_client_ip(request: Request) -> str:
     if settings.CLIENT_IP_SOURCE == "cloud_run_x_forwarded_for":
         forwarded_for = request.headers.get("x-forwarded-for", "")
         forwarded_addresses = [address.strip() for address in forwarded_for.split(",")]
-        if len(forwarded_addresses) < 2:
+        if not forwarded_addresses or not forwarded_addresses[-1]:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
@@ -47,7 +47,7 @@ def resolve_client_ip(request: Request) -> str:
                     "Cloud Run proxy chain"
                 ),
             )
-        candidate = forwarded_addresses[-2]
+        candidate = forwarded_addresses[-1]
     else:
         return _direct_peer_ip(request)
 

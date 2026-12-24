@@ -6,9 +6,6 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /health
-    scaling:
-      minInstances: 0
-      maxInstances: 1
     envVars:
       - key: PUBLIC_MODE
         value: "true"
