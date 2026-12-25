@@ -10,20 +10,26 @@ from app.schemas.search import SearchResultItem, SearchResponse
 from app.services.rag import (
     INSUFFICIENT_EVIDENCE,
     INSUFFICIENT_EVIDENCE_MESSAGE,
+    UNCITED_ANSWER,
+    UNCITED_ANSWER_MESSAGE,
     CompletionService,
     generate_rag_response,
 )
 
 
-def make_search_response() -> SearchResponse:
+def make_search_response(result_count: int = 1) -> SearchResponse:
     return SearchResponse(
         query="customs semiconductor hold",
         mode="hybrid+rerank",
-        total_candidates=1,
+        total_candidates=result_count,
         results=[
             SearchResultItem(
                 id=uuid4(),
-                title="Emergency customs inspection hold",
+                title=(
+                    "Emergency customs inspection hold"
+                    if result_count == 1
+                    else f"Emergency customs inspection hold #{index}"
+                ),
                 content="A semiconductor shipment was held for customs documentation review.",
                 category="customs",
                 region="EU-West",
@@ -31,6 +37,7 @@ def make_search_response() -> SearchResponse:
                 occurred_at=datetime(2026, 11, 18, tzinfo=timezone.utc),
                 final_score=0.9,
             )
+            for index in range(1, result_count + 1)
         ],
     )
 
@@ -237,7 +244,29 @@ def test_completion_service_rejects_invalid_citation():
         service.complete("Why was the shipment held?", make_search_response())
 
 
-def test_completion_service_rejects_answer_without_citations():
+def test_completion_service_accepts_comma_separated_citation_list():
+    answer = (
+        "The collision was caused by a LiDAR sensor blind spot "
+        "[1, 2, 3, 4, 5]."
+    )
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(message=SimpleNamespace(content=answer))
+        ]
+    )
+    service = CompletionService(api_key="test-key")
+    service._client = mock_client
+
+    result = service.complete(
+        "What caused the collision?",
+        make_search_response(result_count=5),
+    )
+
+    assert result == answer
+
+
+def test_completion_service_abstains_on_answer_without_citations():
     mock_client = MagicMock()
     mock_client.chat.completions.create.return_value = SimpleNamespace(
         choices=[
@@ -250,8 +279,48 @@ def test_completion_service_rejects_answer_without_citations():
     service = CompletionService(api_key="test-key")
     service._client = mock_client
 
-    with pytest.raises(RuntimeError, match="does not contain"):
-        service.complete("Why was the shipment held?", make_search_response())
+    answer = service.complete("Why was the shipment held?", make_search_response())
+
+    assert answer == UNCITED_ANSWER
+
+
+def test_generate_rag_response_returns_clear_message_for_uncited_answer():
+    service = MagicMock()
+    service.complete.return_value = UNCITED_ANSWER
+
+    result = generate_rag_response(
+        query="Why was the shipment held?",
+        mode="hybrid+rerank",
+        search_response=make_search_response(),
+        service=service,
+    )
+
+    assert result.answer == UNCITED_ANSWER_MESSAGE
+    assert len(result.sources) == 1
+
+
+def test_rag_chat_endpoint_returns_200_for_uncited_answer():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.api import routes
+
+    with patch.object(routes, "retrieve", return_value=make_search_response()), patch(
+        "app.services.rag.completion_service.complete",
+        return_value=UNCITED_ANSWER,
+    ):
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/rag/chat",
+                json={
+                    "query": "What caused the collision?",
+                    "top_k": 5,
+                    "mode": "hybrid+rerank",
+                },
+            )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == UNCITED_ANSWER_MESSAGE
+    assert len(response.json()["sources"]) == 1
 
 
 def test_completion_service_accepts_exact_insufficient_evidence_response():

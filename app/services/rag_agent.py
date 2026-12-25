@@ -22,6 +22,7 @@ from app.services.rag import (
     generate_rag_response,
 )
 from app.services.retriever import retrieve
+from app.services.tracing import tracing
 
 
 logger = logging.getLogger(__name__)
@@ -58,14 +59,19 @@ def run_rag_agent(
         state: AgentState,
     ) -> dict[str, AgentIntent | bool]:
         try:
-            intent = service.classify_intent(
-                state["original_query"],
-                before_llm_call=before_llm_call,
-            )
-            if intent not in {GENERAL_INTENT, RECENCY_SEVERITY_INTENT}:
-                raise RuntimeError(
-                    "Intent classifier returned an unsupported intent"
+            with tracing.observation(
+                "classify",
+                input={"query": state["original_query"]},
+            ) as span:
+                intent = service.classify_intent(
+                    state["original_query"],
+                    before_llm_call=before_llm_call,
                 )
+                if intent not in {GENERAL_INTENT, RECENCY_SEVERITY_INTENT}:
+                    raise RuntimeError(
+                        "Intent classifier returned an unsupported intent"
+                    )
+                span.update(output={"intent": intent}, metadata={"intent": intent})
             return {"intent": intent, "classification_fallback": False}
         except Exception:
             logger.exception(
@@ -96,21 +102,43 @@ def run_rag_agent(
             half_life_days=agent_request.half_life_days,
             now=agent_request.now,
         )
-        return {"search_response": retrieve_fn(db, search_request)}
+        with tracing.observation(
+            "retrieve",
+            input=search_request.model_dump(mode="json"),
+        ) as span:
+            search_response = retrieve_fn(db, search_request)
+            span.update(
+                output=search_response.model_dump(mode="json"),
+                metadata={
+                    "mode": search_response.mode,
+                    "result_count": len(search_response.results),
+                },
+            )
+        return {"search_response": search_response}
 
     def generate(state: AgentState) -> dict[str, RagResponse]:
         search_response = state.get("search_response")
         if search_response is None:
             raise RuntimeError("Cannot generate without retrieved documents")
-        return {
-            "rag_response": generate_rag_response(
+        with tracing.observation(
+            "generate",
+            input={
+                "query": state["original_query"],
+                "sources": search_response.model_dump(mode="json")["results"],
+            },
+        ) as span:
+            rag_response = generate_rag_response(
                 query=state["original_query"],
                 mode=search_response.mode,
                 search_response=search_response,
                 service=service,
                 before_llm_call=before_llm_call,
             )
-        }
+            span.update(
+                output=rag_response.model_dump(mode="json"),
+                metadata={"source_count": len(rag_response.sources)},
+            )
+        return {"rag_response": rag_response}
 
     def should_retry(state: AgentState) -> str:
         response = state.get("rag_response")
@@ -124,13 +152,24 @@ def run_rag_agent(
         return "finish"
 
     def rewrite(state: AgentState) -> dict[str, str | bool]:
-        rewritten_query = service.rewrite_query(
-            state["original_query"],
-            state["search_query"],
-            before_llm_call=before_llm_call,
-        )
-        if not rewritten_query.strip():
-            raise RuntimeError("Query rewriter returned an empty query")
+        with tracing.observation(
+            "rewrite",
+            input={
+                "original_question": state["original_query"],
+                "previous_search_query": state["search_query"],
+            },
+        ) as span:
+            rewritten_query = service.rewrite_query(
+                state["original_query"],
+                state["search_query"],
+                before_llm_call=before_llm_call,
+            )
+            if not rewritten_query.strip():
+                raise RuntimeError("Query rewriter returned an empty query")
+            span.update(
+                output={"rewritten_query": rewritten_query.strip()},
+                metadata={"retry_used": True},
+            )
         return {
             "search_query": rewritten_query.strip(),
             "retry_used": True,

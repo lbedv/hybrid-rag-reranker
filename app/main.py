@@ -6,13 +6,17 @@ from fastapi.responses import FileResponse
 
 from app.api.routes import router as api_router
 from app.db.session import init_db
+from app.services.tracing import tracing
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Initialize database extensions & schemas on startup
     init_db()
-    yield
+    try:
+        yield
+    finally:
+        tracing.flush()
 
 
 app = FastAPI(

@@ -29,6 +29,7 @@ from app.services.public_api import (
 from app.services.retriever import retrieve
 from app.services.rag import completion_service, generate_rag_response
 from app.services.rag_agent import run_rag_agent
+from app.services.tracing import tracing
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -281,50 +282,86 @@ def rag_chat(
         nonlocal llm_calls
         llm_calls += 1
 
-    try:
-        cache_key, cached_response = prepare_public_request(
-            db,
-            http_request,
-            request,
-            "/api/v1/rag/chat",
-            RagResponse,
-        )
-        if cached_response is not None:
-            http_response.headers["X-LLM-Calls"] = "0"
+    with tracing.observation(
+        "rag-chat",
+        metadata={"endpoint": "/api/v1/rag/chat", "mode": request.mode},
+        input={
+            "query": request.query,
+            "mode": request.mode,
+            "top_k": request.top_k,
+        },
+    ) as trace:
+        try:
+            cache_key, cached_response = prepare_public_request(
+                db,
+                http_request,
+                request,
+                "/api/v1/rag/chat",
+                RagResponse,
+            )
+            if cached_response is not None:
+                trace.update(
+                    output=cached_response.model_dump(mode="json"),
+                    metadata={"cache_hit": True},
+                )
+                http_response.headers["X-LLM-Calls"] = "0"
+                http_response.headers["X-Request-Latency-Ms"] = (
+                    f"{(time.perf_counter() - started_at) * 1000:.2f}"
+                )
+                http_response.headers["X-Response-Cache"] = "HIT"
+                return cached_response
+            search_request = SearchRequest.model_validate(request.model_dump())
+            with tracing.observation(
+                "retrieve",
+                input=search_request.model_dump(mode="json"),
+            ) as retrieval_span:
+                search_response = retrieve(db, search_request)
+                retrieval_span.update(
+                    output=search_response.model_dump(mode="json"),
+                    metadata={"result_count": len(search_response.results)},
+                )
+            with tracing.observation(
+                "generate",
+                input={
+                    "query": request.query,
+                    "sources": search_response.model_dump(mode="json")["results"],
+                },
+            ) as generation_span:
+                response = generate_rag_response(
+                    query=request.query,
+                    mode=request.mode,
+                    search_response=search_response,
+                    before_llm_call=before_llm_call,
+                )
+                generation_span.update(
+                    output=response.model_dump(mode="json"),
+                    metadata={"source_count": len(response.sources)},
+                )
+            trace.update(
+                output=response.model_dump(mode="json"),
+                metadata={"cache_hit": False, "llm_calls": llm_calls},
+            )
+            cache_public_response(db, cache_key, response)
+            http_response.headers["X-LLM-Calls"] = str(llm_calls)
             http_response.headers["X-Request-Latency-Ms"] = (
                 f"{(time.perf_counter() - started_at) * 1000:.2f}"
             )
-            http_response.headers["X-Response-Cache"] = "HIT"
-            return cached_response
-        search_request = SearchRequest.model_validate(request.model_dump())
-        search_response = retrieve(db, search_request)
-        response = generate_rag_response(
-            query=request.query,
-            mode=request.mode,
-            search_response=search_response,
-            before_llm_call=before_llm_call,
-        )
-        cache_public_response(db, cache_key, response)
-        http_response.headers["X-LLM-Calls"] = str(llm_calls)
-        http_response.headers["X-Request-Latency-Ms"] = (
-            f"{(time.perf_counter() - started_at) * 1000:.2f}"
-        )
-        http_response.headers["X-Response-Cache"] = "MISS"
-        return response
-    except HTTPException:
-        raise
-    except PublicProtectionUnavailable as exc:
-        logger.exception("Public RAG protection failed")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Public request protection unavailable",
-        ) from exc
-    except Exception as exc:
-        logger.exception("RAG request failed")
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="RAG generation failed",
-        ) from exc
+            http_response.headers["X-Response-Cache"] = "MISS"
+            return response
+        except HTTPException:
+            raise
+        except PublicProtectionUnavailable as exc:
+            logger.exception("Public RAG protection failed")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Public request protection unavailable",
+            ) from exc
+        except Exception as exc:
+            logger.exception("RAG request failed")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="RAG generation failed",
+            ) from exc
 
 
 @router.post(
@@ -348,65 +385,84 @@ def rag_agent(
             reserve_additional_llm_call(db, http_request)
         llm_calls += 1
 
-    try:
-        cache_key, cached_response = prepare_public_request(
-            db,
-            http_request,
-            request,
-            "/api/v1/rag/agent",
-            RagAgentResponse,
-        )
-        if cached_response is not None:
-            cached_response = cached_response.model_copy(
-                update={
-                    "cache_hit": True,
-                    "llm_calls": 0,
-                    "latency_ms": (time.perf_counter() - started_at) * 1000,
+    with tracing.observation(
+        "rag-agent",
+        metadata={"endpoint": "/api/v1/rag/agent"},
+        input={"query": request.query, "top_k": request.top_k},
+    ) as trace:
+        try:
+            cache_key, cached_response = prepare_public_request(
+                db,
+                http_request,
+                request,
+                "/api/v1/rag/agent",
+                RagAgentResponse,
+            )
+            if cached_response is not None:
+                cached_response = cached_response.model_copy(
+                    update={
+                        "cache_hit": True,
+                        "llm_calls": 0,
+                        "latency_ms": (time.perf_counter() - started_at) * 1000,
+                    }
+                )
+                trace.update(
+                    output=cached_response.model_dump(mode="json"),
+                    metadata={"cache_hit": True},
+                )
+                http_response.headers["X-LLM-Calls"] = "0"
+                http_response.headers["X-Request-Latency-Ms"] = (
+                    f"{cached_response.latency_ms:.2f}"
+                )
+                http_response.headers["X-Response-Cache"] = "HIT"
+                return cached_response
+
+            execution = run_rag_agent(
+                db,
+                request,
+                service=completion_service,
+                retrieve_fn=retrieve,
+                before_llm_call=before_llm_call,
+            )
+            response = RagAgentResponse(
+                query=execution.response.query,
+                answer=execution.response.answer,
+                mode=execution.response.mode,
+                sources=execution.response.sources,
+                intent=execution.intent,
+                classification_fallback=execution.classification_fallback,
+                retry_used=execution.retry_used,
+                llm_calls=llm_calls,
+                latency_ms=(time.perf_counter() - started_at) * 1000,
+            )
+            trace.update(
+                output=response.model_dump(mode="json"),
+                metadata={
+                    "cache_hit": False,
+                    "intent": execution.intent,
+                    "mode": execution.response.mode,
+                    "retry_used": execution.retry_used,
+                    "llm_calls": llm_calls,
                 }
             )
-            http_response.headers["X-LLM-Calls"] = "0"
+            cache_public_response(db, cache_key, response)
+            http_response.headers["X-LLM-Calls"] = str(llm_calls)
             http_response.headers["X-Request-Latency-Ms"] = (
-                f"{cached_response.latency_ms:.2f}"
+                f"{response.latency_ms:.2f}"
             )
-            http_response.headers["X-Response-Cache"] = "HIT"
-            return cached_response
-
-        execution = run_rag_agent(
-            db,
-            request,
-            service=completion_service,
-            retrieve_fn=retrieve,
-            before_llm_call=before_llm_call,
-        )
-        response = RagAgentResponse(
-            query=execution.response.query,
-            answer=execution.response.answer,
-            mode=execution.response.mode,
-            sources=execution.response.sources,
-            intent=execution.intent,
-            classification_fallback=execution.classification_fallback,
-            retry_used=execution.retry_used,
-            llm_calls=llm_calls,
-            latency_ms=(time.perf_counter() - started_at) * 1000,
-        )
-        cache_public_response(db, cache_key, response)
-        http_response.headers["X-LLM-Calls"] = str(llm_calls)
-        http_response.headers["X-Request-Latency-Ms"] = (
-            f"{response.latency_ms:.2f}"
-        )
-        http_response.headers["X-Response-Cache"] = "MISS"
-        return response
-    except HTTPException:
-        raise
-    except PublicProtectionUnavailable as exc:
-        logger.exception("Public RAG agent protection failed")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Public request protection unavailable",
-        ) from exc
-    except Exception as exc:
-        logger.exception("RAG agent request failed")
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="RAG agent failed",
-        ) from exc
+            http_response.headers["X-Response-Cache"] = "MISS"
+            return response
+        except HTTPException:
+            raise
+        except PublicProtectionUnavailable as exc:
+            logger.exception("Public RAG agent protection failed")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Public request protection unavailable",
+            ) from exc
+        except Exception as exc:
+            logger.exception("RAG agent request failed")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="RAG agent failed",
+            ) from exc

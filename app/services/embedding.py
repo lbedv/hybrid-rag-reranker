@@ -5,6 +5,7 @@ from typing import Sequence
 from openai import OpenAI
 
 from app.core.config import settings
+from app.services.tracing import record_token_usage, tracing
 
 logger = logging.getLogger(__name__)
 
@@ -74,18 +75,33 @@ class EmbeddingService:
             results: list[list[float]] = []
             for i in range(0, len(texts), batch_size):
                 batch = list(texts[i : i + batch_size])
-                response = self._client.embeddings.create(
-                    input=batch,
+                with tracing.observation(
+                    "create-embeddings",
+                    as_type="embedding",
                     model=self.model,
-                    dimensions=self.dim,
-                )
-                batch_embeddings = [item.embedding for item in response.data]
-                for embedding in batch_embeddings:
-                    if len(embedding) != self.dim:
-                        raise ValueError(
-                            f"Embedding model {self.model!r} returned {len(embedding)} "
-                            f"dimensions; configured dimension is {self.dim}"
-                        )
+                    input=list(batch),
+                ) as embedding_observation:
+                    response = self._client.embeddings.create(
+                        input=batch,
+                        model=self.model,
+                        dimensions=self.dim,
+                    )
+                    batch_embeddings = [
+                        item.embedding for item in response.data
+                    ]
+                    for embedding in batch_embeddings:
+                        if len(embedding) != self.dim:
+                            raise ValueError(
+                                f"Embedding model {self.model!r} returned {len(embedding)} "
+                                f"dimensions; configured dimension is {self.dim}"
+                            )
+                    record_token_usage(embedding_observation, response)
+                    embedding_observation.update(
+                        output={
+                            "embedding_count": len(batch_embeddings),
+                            "dimensions": self.dim,
+                        }
+                    )
                 results.extend(batch_embeddings)
             return results
 

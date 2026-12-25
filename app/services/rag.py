@@ -1,3 +1,4 @@
+import logging
 import re
 from collections.abc import Callable
 from typing import Literal
@@ -7,14 +8,22 @@ from openai import OpenAI
 from app.core.config import settings
 from app.schemas.rag import RagResponse, RagSource
 from app.schemas.search import SearchResponse
+from app.services.tracing import record_token_usage, tracing
+
+logger = logging.getLogger(__name__)
 
 INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
+UNCITED_ANSWER = "UNCITED_ANSWER"
 RECENCY_SEVERITY_INTENT = "recency_severity"
 GENERAL_INTENT = "general"
 AgentIntent = Literal["general", "recency_severity"]
 INSUFFICIENT_EVIDENCE_MESSAGE = (
     "I couldn't find enough information in the retrieved incidents to answer "
     "this question."
+)
+UNCITED_ANSWER_MESSAGE = (
+    "I couldn't provide a verifiably cited answer. Please consult the retrieved "
+    "sources below."
 )
 BeforeLLMCall = Callable[[], None]
 _METADATA_INTENT_TERMS = re.compile(
@@ -89,22 +98,31 @@ class CompletionService:
 
         if before_llm_call is not None:
             before_llm_call()
-        response = self._client.chat.completions.create(
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Classify whether the question explicitly asks about "
+                    "recency or incident severity. Reply with exactly "
+                    "'recency_severity' or 'general'."
+                ),
+            },
+            {"role": "user", "content": query},
+        ]
+        with tracing.observation(
+            "classify-intent",
+            as_type="generation",
             model=self.model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Classify whether the question explicitly asks about "
-                        "recency or incident severity. Reply with exactly "
-                        "'recency_severity' or 'general'."
-                    ),
-                },
-                {"role": "user", "content": query},
-            ],
-            temperature=0,
-            max_tokens=10,
-        )
+            input=messages,
+        ) as generation:
+            response = self._client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0,
+                max_tokens=10,
+            )
+            generation.update(output=response.choices[0].message.content)
+            record_token_usage(generation, response)
         intent = response.choices[0].message.content
         if not intent:
             raise RuntimeError("LLM returned an invalid intent classification")
@@ -138,28 +156,37 @@ class CompletionService:
 
         if before_llm_call is not None:
             before_llm_call()
-        response = self._client.chat.completions.create(
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Rewrite the search query for retrieving incident "
+                    "records. Preserve concrete entities and constraints. "
+                    "Return only a concise search query, not an answer."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Original question: {original_query}\n"
+                    f"Previous search query: {previous_search_query}"
+                ),
+            },
+        ]
+        with tracing.observation(
+            "rewrite-query",
+            as_type="generation",
             model=self.model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Rewrite the search query for retrieving incident "
-                        "records. Preserve concrete entities and constraints. "
-                        "Return only a concise search query, not an answer."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": (
-                        f"Original question: {original_query}\n"
-                        f"Previous search query: {previous_search_query}"
-                    ),
-                },
-            ],
-            temperature=0,
-            max_tokens=100,
-        )
+            input=messages,
+        ) as generation:
+            response = self._client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0,
+                max_tokens=100,
+            )
+            generation.update(output=response.choices[0].message.content)
+            record_token_usage(generation, response)
         rewritten = response.choices[0].message.content
         if not rewritten or not rewritten.strip():
             raise RuntimeError("LLM returned an empty rewritten query")
@@ -197,6 +224,7 @@ class CompletionService:
         prompt = (
             "Answer the user's question using only the retrieved incident context below.\n"
             "Cite every factual claim with the matching source number in brackets, for example [1].\n"
+            "Use a separate bracket pair for each source, such as [1] [2].\n"
             f"If the context does not contain enough evidence, reply exactly "
             f"{INSUFFICIENT_EVIDENCE} with no citation or other text.\n"
             "Do not invent incidents, dates, categories, regions, or outcomes.\n\n"
@@ -206,18 +234,27 @@ class CompletionService:
 
         if before_llm_call is not None:
             before_llm_call()
-        response = self._client.chat.completions.create(
+        messages = [
+            {
+                "role": "system",
+                "content": "You are a grounded incident-response assistant.",
+            },
+            {"role": "user", "content": prompt},
+        ]
+        with tracing.observation(
+            "generate-answer",
+            as_type="generation",
             model=self.model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are a grounded incident-response assistant.",
-                },
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0,
-            max_tokens=500,
-        )
+            input=messages,
+        ) as generation:
+            response = self._client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0,
+                max_tokens=500,
+            )
+            generation.update(output=response.choices[0].message.content)
+            record_token_usage(generation, response)
         answer = response.choices[0].message.content
         if not answer or not answer.strip():
             raise RuntimeError("LLM returned an empty response")
@@ -226,13 +263,21 @@ class CompletionService:
         if answer == INSUFFICIENT_EVIDENCE:
             return answer
 
+        citation_groups = re.findall(
+            r"\[(\d+(?:\s*,\s*\d+)*)\]",
+            answer,
+        )
         citation_numbers = {
-            int(number)
-            for number in re.findall(r"\[(\d+)\]", answer)
+            int(number.strip())
+            for group in citation_groups
+            for number in group.split(",")
         }
         valid_numbers = set(range(1, len(search_response.results) + 1))
         if not citation_numbers:
-            raise RuntimeError("LLM response does not contain any source citations")
+            logger.warning(
+                "LLM response omitted source citations; returning an abstention"
+            )
+            return UNCITED_ANSWER
         invalid_citations = citation_numbers - valid_numbers
         if invalid_citations:
             raise RuntimeError(
@@ -260,6 +305,8 @@ def generate_rag_response(
     )
     if answer == INSUFFICIENT_EVIDENCE:
         answer = INSUFFICIENT_EVIDENCE_MESSAGE
+    elif answer == UNCITED_ANSWER:
+        answer = UNCITED_ANSWER_MESSAGE
 
     sources = [
         RagSource(

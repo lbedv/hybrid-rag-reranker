@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "text-embedding-3-small"
     EMBEDDING_DIM: int = 1536
     COMPLETION_MODEL: str = "gpt-4o-mini"
+    LANGFUSE_PUBLIC_KEY: str | None = None
+    LANGFUSE_SECRET_KEY: str | None = None
+    LANGFUSE_BASE_URL: str | None = None
 
     # Public demo protections
     PUBLIC_MODE: bool = True

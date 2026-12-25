@@ -1,8 +1,11 @@
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+import app.services.rag_agent as rag_agent_service
 from sqlalchemy import delete, select
 
 from app.api import routes
@@ -17,6 +20,7 @@ from app.services.rag import (
     INSUFFICIENT_EVIDENCE,
     INSUFFICIENT_EVIDENCE_MESSAGE,
 )
+from app.services.tracing import TracingService
 
 
 class FakeCompletionService:
@@ -198,6 +202,57 @@ def test_agent_rewrites_once_retries_and_answers_original_question(
     ]
     assert service.rewrite_inputs == [(original_query, original_query)]
     assert service.completed_queries == [original_query, original_query]
+
+
+def test_agent_traces_each_graph_step_including_one_retry(client, monkeypatch):
+    class RecordingTraceClient:
+        def __init__(self):
+            self.names = []
+            self.observations = []
+
+        @contextmanager
+        def start_as_current_observation(self, **options):
+            self.names.append(options["name"])
+            updates = []
+            self.observations.append({"options": options, "updates": updates})
+            yield SimpleNamespace(update=lambda **kwargs: updates.append(kwargs))
+
+    tracer = TracingService()
+    trace_client = RecordingTraceClient()
+    tracer._client = trace_client
+    monkeypatch.setattr(routes, "tracing", tracer)
+    monkeypatch.setattr(rag_agent_service, "tracing", tracer)
+    service = FakeCompletionService(
+        answers=[INSUFFICIENT_EVIDENCE, "The documents were reviewed [1]."]
+    )
+    install_agent_fakes(monkeypatch, service)
+
+    response = client.post("/api/v1/rag/agent", json=agent_payload())
+
+    assert response.status_code == 200
+    assert response.json()["retry_used"] is True
+    assert trace_client.names == [
+        "rag-agent",
+        "classify",
+        "retrieve",
+        "generate",
+        "rewrite",
+        "retrieve",
+        "generate",
+    ]
+    root_observation = trace_client.observations[0]
+    assert root_observation["options"]["input"] == {
+        "query": agent_payload()["query"],
+        "top_k": 5,
+    }
+    assert any(
+        "output" in update for update in root_observation["updates"]
+    )
+    retrieval_observation = trace_client.observations[2]
+    assert retrieval_observation["options"]["input"]["query"] == agent_payload()[
+        "query"
+    ]
+    assert "results" in retrieval_observation["updates"][0]["output"]
 
 
 def test_agent_stops_after_one_retry_if_evidence_is_still_insufficient(
