@@ -84,9 +84,15 @@ def test_completion_service_uses_mocked_openai_client():
     service = CompletionService(api_key="test-key")
     service._client = mock_client
 
-    answer = service.complete("Why was the shipment held?", make_search_response())
+    calls = []
+    answer = service.complete(
+        "Why was the shipment held?",
+        make_search_response(),
+        before_llm_call=lambda: calls.append("completion"),
+    )
 
     assert "[1]" in answer
+    assert calls == ["completion"]
     mock_client.chat.completions.create.assert_called_once()
     call = mock_client.chat.completions.create.call_args
     assert call.kwargs["temperature"] == 0
@@ -114,6 +120,91 @@ def test_completion_client_uses_sdk_default_for_blank_base_url(monkeypatch):
         CompletionService(api_key="test-key")
 
     openai_client.assert_called_once_with(api_key="test-key", base_url=None)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("What is the latest critical customs incident?", "recency_severity"),
+        ("Why was the shipment delayed?", "general"),
+    ],
+)
+def test_offline_agent_intent_classification(query, expected):
+    service = CompletionService(api_key="")
+
+    assert service.classify_intent(query) == expected
+
+
+def test_live_agent_intent_classification_counts_and_validates_llm_call():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="recency_severity")
+            )
+        ]
+    )
+    service = CompletionService(api_key="test-key")
+    service._client = mock_client
+    calls = []
+
+    intent = service.classify_intent(
+        "What is the latest critical incident?",
+        before_llm_call=lambda: calls.append("classify"),
+    )
+
+    assert intent == "recency_severity"
+    assert calls == ["classify"]
+    assert mock_client.chat.completions.create.call_args.kwargs["max_tokens"] == 10
+
+
+def test_live_agent_rewrites_query_and_counts_llm_call():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="customs semiconductor hold")
+            )
+        ]
+    )
+    service = CompletionService(api_key="test-key")
+    service._client = mock_client
+    calls = []
+
+    rewritten = service.rewrite_query(
+        "Why was the chip delayed?",
+        "Why was the chip delayed?",
+        before_llm_call=lambda: calls.append("rewrite"),
+    )
+
+    assert rewritten == "customs semiconductor hold"
+    assert calls == ["rewrite"]
+    prompt = mock_client.chat.completions.create.call_args.kwargs["messages"][1][
+        "content"
+    ]
+    assert "Why was the chip delayed?" in prompt
+
+
+def test_offline_agent_rewrite_respects_search_query_length_limit():
+    service = CompletionService(api_key="")
+    long_query = "x" * 500
+
+    rewritten = service.rewrite_query(long_query, long_query)
+
+    assert rewritten
+    assert len(rewritten) <= 500
+
+
+def test_live_agent_rejects_unrecognized_intent():
+    mock_client = MagicMock()
+    mock_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content="maybe"))]
+    )
+    service = CompletionService(api_key="test-key")
+    service._client = mock_client
+
+    with pytest.raises(RuntimeError, match="invalid intent"):
+        service.classify_intent("What happened?")
 
 
 def test_completion_service_rejects_empty_llm_response():

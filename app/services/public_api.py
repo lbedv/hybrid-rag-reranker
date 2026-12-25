@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.models import DailyRequestCounter, IpRateLimitCounter, PublicResponseCache
+from app.schemas.rag import RagAgentRequest
 from app.schemas.search import SearchRequest
 from app.services.embedding import embedding_service
 from app.services.rag import completion_service
@@ -220,7 +221,7 @@ def _increment_daily_counter(db: Session, now: datetime) -> None:
 def prepare_public_request(
     db: Session,
     request: Request,
-    payload: SearchRequest,
+    payload: SearchRequest | RagAgentRequest,
     endpoint: str,
     response_model: type[ResponseT],
 ) -> tuple[str | None, ResponseT | None]:
@@ -241,6 +242,14 @@ def prepare_public_request(
 
     _increment_daily_counter(db, now)
     return cache_key, None
+
+
+def reserve_additional_llm_call(db: Session, request: Request) -> None:
+    if not settings.PUBLIC_MODE:
+        return
+    now = datetime.now(timezone.utc)
+    _increment_ip_counter(db, resolve_client_ip(request), now)
+    _increment_daily_counter(db, now)
 
 
 def cache_public_response(

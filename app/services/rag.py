@@ -1,4 +1,6 @@
 import re
+from collections.abc import Callable
+from typing import Literal
 
 from openai import OpenAI
 
@@ -7,10 +9,46 @@ from app.schemas.rag import RagResponse, RagSource
 from app.schemas.search import SearchResponse
 
 INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
+RECENCY_SEVERITY_INTENT = "recency_severity"
+GENERAL_INTENT = "general"
+AgentIntent = Literal["general", "recency_severity"]
 INSUFFICIENT_EVIDENCE_MESSAGE = (
     "I couldn't find enough information in the retrieved incidents to answer "
     "this question."
 )
+BeforeLLMCall = Callable[[], None]
+_METADATA_INTENT_TERMS = re.compile(
+    r"\b(latest|newest|recent|most recent|current|today|yesterday|"
+    r"critical|criticality|severity|severe|urgent|highest|priority)\b",
+    re.IGNORECASE,
+)
+_QUESTION_FILLER_TERMS = {
+    "a",
+    "an",
+    "are",
+    "did",
+    "do",
+    "does",
+    "for",
+    "happen",
+    "happened",
+    "is",
+    "it",
+    "me",
+    "of",
+    "on",
+    "please",
+    "the",
+    "there",
+    "was",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "who",
+    "why",
+}
 
 
 class CompletionService:
@@ -36,7 +74,107 @@ class CompletionService:
     def is_live(self) -> bool:
         return self._client is not None
 
-    def complete(self, query: str, search_response: SearchResponse) -> str:
+    def classify_intent(
+        self,
+        query: str,
+        *,
+        before_llm_call: BeforeLLMCall | None = None,
+    ) -> AgentIntent:
+        if self._client is None:
+            return (
+                RECENCY_SEVERITY_INTENT
+                if _METADATA_INTENT_TERMS.search(query)
+                else GENERAL_INTENT
+            )
+
+        if before_llm_call is not None:
+            before_llm_call()
+        response = self._client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Classify whether the question explicitly asks about "
+                        "recency or incident severity. Reply with exactly "
+                        "'recency_severity' or 'general'."
+                    ),
+                },
+                {"role": "user", "content": query},
+            ],
+            temperature=0,
+            max_tokens=10,
+        )
+        intent = response.choices[0].message.content
+        if not intent:
+            raise RuntimeError("LLM returned an invalid intent classification")
+        normalized_intent = intent.strip()
+        if normalized_intent == GENERAL_INTENT:
+            return GENERAL_INTENT
+        if normalized_intent == RECENCY_SEVERITY_INTENT:
+            return RECENCY_SEVERITY_INTENT
+        raise RuntimeError("LLM returned an invalid intent classification")
+
+    def rewrite_query(
+        self,
+        original_query: str,
+        previous_search_query: str,
+        *,
+        before_llm_call: BeforeLLMCall | None = None,
+    ) -> str:
+        if self._client is None:
+            terms = re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", original_query)
+            focused_terms = [
+                term
+                for term in terms
+                if term.casefold() not in _QUESTION_FILLER_TERMS
+            ]
+            rewritten = " ".join(focused_terms)
+            if rewritten.casefold() == previous_search_query.casefold():
+                rewritten = f"{rewritten} incident".strip()
+            if len(rewritten) > 500:
+                rewritten = original_query
+            return rewritten or original_query
+
+        if before_llm_call is not None:
+            before_llm_call()
+        response = self._client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Rewrite the search query for retrieving incident "
+                        "records. Preserve concrete entities and constraints. "
+                        "Return only a concise search query, not an answer."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Original question: {original_query}\n"
+                        f"Previous search query: {previous_search_query}"
+                    ),
+                },
+            ],
+            temperature=0,
+            max_tokens=100,
+        )
+        rewritten = response.choices[0].message.content
+        if not rewritten or not rewritten.strip():
+            raise RuntimeError("LLM returned an empty rewritten query")
+        rewritten = rewritten.strip()
+        if len(rewritten) > 500:
+            raise RuntimeError("LLM returned a rewritten query longer than 500 characters")
+        return rewritten
+
+    def complete(
+        self,
+        query: str,
+        search_response: SearchResponse,
+        *,
+        before_llm_call: BeforeLLMCall | None = None,
+    ) -> str:
         if not search_response.results:
             return "I could not find any relevant incidents to answer this question."
 
@@ -66,6 +204,8 @@ class CompletionService:
             f"Question: {query}"
         )
 
+        if before_llm_call is not None:
+            before_llm_call()
         response = self._client.chat.completions.create(
             model=self.model,
             messages=[
@@ -110,8 +250,14 @@ def generate_rag_response(
     mode: str,
     search_response: SearchResponse,
     service: CompletionService = completion_service,
+    *,
+    before_llm_call: BeforeLLMCall | None = None,
 ) -> RagResponse:
-    answer = service.complete(query, search_response)
+    answer = service.complete(
+        query,
+        search_response,
+        before_llm_call=before_llm_call,
+    )
     if answer == INSUFFICIENT_EVIDENCE:
         answer = INSUFFICIENT_EVIDENCE_MESSAGE
 

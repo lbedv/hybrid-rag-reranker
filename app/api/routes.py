@@ -1,6 +1,7 @@
 import logging
+import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.sql import literal_column
@@ -11,16 +12,23 @@ from app.api.deps import get_db
 from app.core.config import settings
 from app.db.models import Incident, PublicResponseCache
 from app.schemas.incident import IncidentCreate, IngestResponse
-from app.schemas.rag import RagRequest, RagResponse
+from app.schemas.rag import (
+    RagAgentRequest,
+    RagAgentResponse,
+    RagRequest,
+    RagResponse,
+)
 from app.schemas.search import SearchRequest, SearchResponse
 from app.services.embedding import embedding_service
 from app.services.public_api import (
     PublicProtectionUnavailable,
     cache_public_response,
     prepare_public_request,
+    reserve_additional_llm_call,
 )
 from app.services.retriever import retrieve
-from app.services.rag import generate_rag_response
+from app.services.rag import completion_service, generate_rag_response
+from app.services.rag_agent import run_rag_agent
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -262,9 +270,17 @@ def search_documents(
 def rag_chat(
     request: RagRequest,
     http_request: Request,
+    http_response: Response,
     db: Session = Depends(get_db),
 ):
     """Retrieve incidents, then synthesize a grounded answer with numbered citations."""
+    started_at = time.perf_counter()
+    llm_calls = 0
+
+    def before_llm_call() -> None:
+        nonlocal llm_calls
+        llm_calls += 1
+
     try:
         cache_key, cached_response = prepare_public_request(
             db,
@@ -274,6 +290,11 @@ def rag_chat(
             RagResponse,
         )
         if cached_response is not None:
+            http_response.headers["X-LLM-Calls"] = "0"
+            http_response.headers["X-Request-Latency-Ms"] = (
+                f"{(time.perf_counter() - started_at) * 1000:.2f}"
+            )
+            http_response.headers["X-Response-Cache"] = "HIT"
             return cached_response
         search_request = SearchRequest.model_validate(request.model_dump())
         search_response = retrieve(db, search_request)
@@ -281,8 +302,14 @@ def rag_chat(
             query=request.query,
             mode=request.mode,
             search_response=search_response,
+            before_llm_call=before_llm_call,
         )
         cache_public_response(db, cache_key, response)
+        http_response.headers["X-LLM-Calls"] = str(llm_calls)
+        http_response.headers["X-Request-Latency-Ms"] = (
+            f"{(time.perf_counter() - started_at) * 1000:.2f}"
+        )
+        http_response.headers["X-Response-Cache"] = "MISS"
         return response
     except HTTPException:
         raise
@@ -297,4 +324,89 @@ def rag_chat(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="RAG generation failed",
+        ) from exc
+
+
+@router.post(
+    "/api/v1/rag/agent",
+    response_model=RagAgentResponse,
+    status_code=status.HTTP_200_OK,
+)
+def rag_agent(
+    request: RagAgentRequest,
+    http_request: Request,
+    http_response: Response,
+    db: Session = Depends(get_db),
+):
+    """Classify intent, retrieve, optionally retry once, and generate a grounded answer."""
+    started_at = time.perf_counter()
+    llm_calls = 0
+
+    def before_llm_call() -> None:
+        nonlocal llm_calls
+        if llm_calls > 0:
+            reserve_additional_llm_call(db, http_request)
+        llm_calls += 1
+
+    try:
+        cache_key, cached_response = prepare_public_request(
+            db,
+            http_request,
+            request,
+            "/api/v1/rag/agent",
+            RagAgentResponse,
+        )
+        if cached_response is not None:
+            cached_response = cached_response.model_copy(
+                update={
+                    "cache_hit": True,
+                    "llm_calls": 0,
+                    "latency_ms": (time.perf_counter() - started_at) * 1000,
+                }
+            )
+            http_response.headers["X-LLM-Calls"] = "0"
+            http_response.headers["X-Request-Latency-Ms"] = (
+                f"{cached_response.latency_ms:.2f}"
+            )
+            http_response.headers["X-Response-Cache"] = "HIT"
+            return cached_response
+
+        execution = run_rag_agent(
+            db,
+            request,
+            service=completion_service,
+            retrieve_fn=retrieve,
+            before_llm_call=before_llm_call,
+        )
+        response = RagAgentResponse(
+            query=execution.response.query,
+            answer=execution.response.answer,
+            mode=execution.response.mode,
+            sources=execution.response.sources,
+            intent=execution.intent,
+            classification_fallback=execution.classification_fallback,
+            retry_used=execution.retry_used,
+            llm_calls=llm_calls,
+            latency_ms=(time.perf_counter() - started_at) * 1000,
+        )
+        cache_public_response(db, cache_key, response)
+        http_response.headers["X-LLM-Calls"] = str(llm_calls)
+        http_response.headers["X-Request-Latency-Ms"] = (
+            f"{response.latency_ms:.2f}"
+        )
+        http_response.headers["X-Response-Cache"] = "MISS"
+        return response
+    except HTTPException:
+        raise
+    except PublicProtectionUnavailable as exc:
+        logger.exception("Public RAG agent protection failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Public request protection unavailable",
+        ) from exc
+    except Exception as exc:
+        logger.exception("RAG agent request failed")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="RAG agent failed",
         ) from exc
